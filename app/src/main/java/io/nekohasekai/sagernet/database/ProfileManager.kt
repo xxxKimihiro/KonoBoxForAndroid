@@ -9,7 +9,6 @@ import io.nekohasekai.sagernet.ktx.app
 import io.nekohasekai.sagernet.ktx.applyDefaultValues
 import java.io.IOException
 import java.sql.SQLException
-import java.util.*
 
 
 object ProfileManager {
@@ -181,56 +180,161 @@ object ProfileManager {
         }
     }
 
+    // First-create / route-reset defaults. Match order is create order.
+    // Intent from OpenWrt OpenClash policy: reject Windows location, proxy
+    // Google/Cursor/YouTube/X/Steam/OpenAI/GitHub/Telegram, direct dingdan
+    // (except relay), LAN and CN. Named Clash groups all map to proxy here.
+    private suspend fun seedDefaultRoutePolicy() {
+        suspend fun add(
+            name: String,
+            domains: String = "",
+            ip: String = "",
+            port: String = "",
+            network: String = "",
+            outbound: Long,
+        ) {
+            createRule(
+                RuleEntity(
+                    name = name,
+                    domains = domains,
+                    ip = ip,
+                    port = port,
+                    network = network,
+                    outbound = outbound,
+                    enabled = true,
+                ),
+                post = false,
+            )
+        }
+
+        add(
+            name = app.getString(R.string.route_policy_windows_location),
+            domains = "location.live.net",
+            outbound = -2,
+        )
+        add(
+            name = app.getString(R.string.route_policy_virtualearth),
+            domains = "virtualearth.net",
+            outbound = 0,
+        )
+        add(
+            name = app.getString(R.string.route_policy_chrome_variations),
+            domains = "full:clientservices.googleapis.com",
+            outbound = 0,
+        )
+        add(
+            name = app.getString(R.string.route_policy_youtube_x_steam),
+            domains = """
+                youtube.com
+                googlevideo.com
+                ytimg.com
+                geosite:youtube
+                twitter.com
+                x.com
+                t.co
+                twimg.com
+                steampowered.com
+                steamcommunity.com
+                steamusercontent.com
+            """.trimIndent(),
+            outbound = 0,
+        )
+        add(
+            name = app.getString(R.string.route_policy_google),
+            domains = """
+                googleapis.com
+                google.com
+                gstatic.com
+                googleusercontent.com
+                gmail.com
+                googlemail.com
+                withgoogle.com
+                google.dev
+                googleapis.cn
+                keyword:antigravity-hub-auto-updater
+                geosite:google
+            """.trimIndent(),
+            outbound = 0,
+        )
+        add(
+            name = app.getString(R.string.route_policy_cursor),
+            domains = """
+                cursor.sh
+                cursor.com
+                anysphere.co
+            """.trimIndent(),
+            outbound = 0,
+        )
+        add(
+            name = app.getString(R.string.route_policy_dmm),
+            domains = "dmm.co.jp",
+            outbound = 0,
+        )
+        add(
+            name = app.getString(R.string.route_policy_dingdan_relay),
+            domains = "full:relay.dingdanll.com",
+            outbound = 0,
+        )
+        add(
+            name = app.getString(R.string.route_policy_dingdan_direct),
+            domains = """
+                full:refact-pro-lb.dingdanll.com
+                dingdanll.com
+            """.trimIndent(),
+            outbound = -1,
+        )
+        add(
+            name = app.getString(R.string.route_policy_openai),
+            domains = """
+                openai.com
+                chatgpt.com
+                oaistatic.com
+                oaiusercontent.com
+                geosite:openai
+            """.trimIndent(),
+            outbound = 0,
+        )
+        add(
+            name = app.getString(R.string.route_policy_lan),
+            domains = "geosite:private",
+            ip = "geoip:private",
+            outbound = -1,
+        )
+        add(
+            name = app.getString(R.string.route_policy_ntp),
+            port = "123",
+            outbound = -1,
+        )
+        add(
+            name = app.getString(R.string.route_policy_github_telegram),
+            domains = """
+                geosite:github
+                geosite:telegram
+            """.trimIndent(),
+            outbound = 0,
+        )
+        add(
+            name = app.getString(R.string.route_policy_non_cn),
+            domains = "geosite:geolocation-!cn",
+            outbound = 0,
+        )
+        add(
+            name = app.getString(R.string.route_bypass_domain, "CN"),
+            domains = "geosite:cn",
+            outbound = -1,
+        )
+        add(
+            name = app.getString(R.string.route_bypass_ip, "CN"),
+            ip = "geoip:cn",
+            outbound = -1,
+        )
+    }
+
     suspend fun getRules(): List<RuleEntity> {
         var rules = SagerDatabase.rulesDao.allRules()
         if (rules.isEmpty() && !DataStore.rulesFirstCreate) {
             DataStore.rulesFirstCreate = true
-            createRule(
-                RuleEntity(
-                    name = app.getString(R.string.route_opt_block_quic),
-                    port = "443",
-                    network = "udp",
-                    outbound = -2
-                )
-            )
-            createRule(
-                RuleEntity(
-                    name = app.getString(R.string.route_opt_block_ads),
-                    domains = "geosite:category-ads-all",
-                    outbound = -2
-                )
-            )
-            val fuckedCountry = mutableListOf("cn:中国")
-            if (Locale.getDefault().country != Locale.CHINA.country) {
-                // 非中文用户
-                fuckedCountry += "ir:Iran"
-                fuckedCountry += "ru:Russia"
-            }
-            for (c in fuckedCountry) {
-                val country = c.substringBefore(":")
-                val displayCountry = c.substringAfter(":")
-                //
-                if (country == "cn") createRule(
-                    RuleEntity(
-                        name = app.getString(R.string.route_play_store, displayCountry),
-                        domains = "googleapis.cn",
-                    ), false
-                )
-                createRule(
-                    RuleEntity(
-                        name = app.getString(R.string.route_bypass_domain, displayCountry),
-                        domains = "geosite:$country",
-                        outbound = -1
-                    ), false
-                )
-                createRule(
-                    RuleEntity(
-                        name = app.getString(R.string.route_bypass_ip, displayCountry),
-                        ip = "geoip:$country",
-                        outbound = -1
-                    ), false
-                )
-            }
+            seedDefaultRoutePolicy()
             rules = SagerDatabase.rulesDao.allRules()
         }
         return rules
