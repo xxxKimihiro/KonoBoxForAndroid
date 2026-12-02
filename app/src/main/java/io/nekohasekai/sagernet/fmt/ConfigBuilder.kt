@@ -228,6 +228,13 @@ fun buildConfig(
             }
         }
 
+        val directDnsStrategy = autoDnsDomainStrategy(SingBoxOptionsUtil.domainStrategy("dns-direct"))
+        val remoteDnsStrategy = autoDnsDomainStrategy(SingBoxOptionsUtil.domainStrategy("dns-remote"))
+
+        fun DNSRule_DefaultOptions.applyDnsStrategy(strategy: String?) {
+            if (!strategy.isNullOrBlank()) this.strategy = strategy
+        }
+
         inbounds = mutableListOf()
 
         if (!forTest) {
@@ -277,6 +284,7 @@ fun buildConfig(
             auto_detect_interface = true
             rules = mutableListOf()
             rule_set = mutableListOf()
+            default_domain_resolver = "dns-direct"
             // Legacy path (feature on but hot-switch not applied yet): final → bypass.
             // When wifiDirectFeature is on we instead put bypass into the proxy selector
             // and hot-switch; route.final_ stays on TAG_PROXY.
@@ -701,22 +709,29 @@ fun buildConfig(
 
                 when (rule.outbound) {
                     -1L -> {
-                        userDNSRuleList += makeDnsRuleObj().apply { server = "dns-direct" }
+                        userDNSRuleList += makeDnsRuleObj().apply {
+                            server = "dns-direct"
+                            applyDnsStrategy(directDnsStrategy)
+                        }
                     }
 
                     0L -> {
                         if (useFakeDns) userDNSRuleList += makeDnsRuleObj().apply {
                             server = "dns-fake"
                             inbound = listOf("tun-in")
+                            applyDnsStrategy("ipv4_only")
                         }
                         userDNSRuleList += makeDnsRuleObj().apply {
                             server = "dns-remote"
+                            applyDnsStrategy(remoteDnsStrategy)
                         }
                     }
 
                     -2L -> {
+                        // rcode://success servers were removed in sing-box 1.14.
                         userDNSRuleList += makeDnsRuleObj().apply {
-                            server = "dns-block"
+                            action = "predefined"
+                            rcode = "NOERROR"
                             disable_cache = true
                         }
                     }
@@ -832,35 +847,27 @@ fun buildConfig(
             }
         }
 
-        dns.servers.add(DNSServerOptions().apply {
-            address = "rcode://success"
-            tag = "dns-block"
-        })
+        dns.servers.add(dnsServerFromAddress("local", "dns-local", detour = TAG_DIRECT))
 
-        dns.servers.add(DNSServerOptions().apply {
-            address = "local"
-            tag = "dns-local"
-            detour = TAG_DIRECT
-        })
-
-        directDNS.firstOrNull().let {
-            dns.servers.add(DNSServerOptions().apply {
-                address = it ?: throw Exception("No direct DNS, check your settings!")
-                tag = "dns-direct"
-                detour = TAG_DIRECT
-                address_resolver = "dns-local"
-                strategy = autoDnsDomainStrategy(SingBoxOptionsUtil.domainStrategy(tag))
-            })
-        }
+        dns.servers.add(
+            dnsServerFromAddress(
+                directDNS.firstOrNull() ?: throw Exception("No direct DNS, check your settings!"),
+                "dns-direct",
+                detour = TAG_DIRECT,
+                domainResolver = "dns-local",
+            )
+        )
 
         remoteDns.firstOrNull().let {
             // Always use direct DNS for urlTest
-            if (!forTest) dns.servers.add(DNSServerOptions().apply {
-                address = it ?: throw Exception("No remote DNS, check your settings!")
-                tag = "dns-remote"
-                address_resolver = "dns-direct"
-                strategy = autoDnsDomainStrategy(SingBoxOptionsUtil.domainStrategy(tag))
-            })
+            if (!forTest) dns.servers.add(
+                dnsServerFromAddress(
+                    it ?: throw Exception("No remote DNS, check your settings!"),
+                    "dns-remote",
+                    detour = TAG_PROXY,
+                    domainResolver = "dns-direct",
+                )
+            )
         }
 
         // With Trusted Wi‑Fi hot-switch, DNS follows the selected default outbound
@@ -871,6 +878,10 @@ fun buildConfig(
             wifiDirectFeature -> "dns-remote"
             wifiDirect -> "dns-direct"
             else -> "dns-remote"
+        }
+        dns.strategy = when (dns.final_) {
+            "dns-direct" -> directDnsStrategy
+            else -> remoteDnsStrategy
         }
 
         // dns object user rules
@@ -926,6 +937,7 @@ fun buildConfig(
             dns.rules.add(0, DNSRule_DefaultOptions().apply {
                 domain = tsDnsDomains.distinct()
                 server = "dns-direct"
+                applyDnsStrategy(directDnsStrategy)
             })
             if (tailscaleOnly) {
                 // Exit node: all remaining traffic goes through the tailscale endpoint.
@@ -958,34 +970,27 @@ fun buildConfig(
                 source_ip_cidr = listOf("224.0.0.0/3", "ff00::/8")
                 action = "reject"
             })
-            // FakeDNS obj
+            // FakeDNS is a server type in sing-box 1.12+; the top-level fakeip object was removed in 1.14.
             if (useFakeDns) {
-                dns.fakeip = DNSFakeIPOptions().apply {
-                    enabled = true
+                dns.servers.add(DNSServerOptions().apply {
+                    type = "fakeip"
+                    tag = "dns-fake"
                     inet4_range = "198.18.0.0/15"
                     inet6_range = "fc00::/18"
-                }
-                dns.servers.add(DNSServerOptions().apply {
-                    address = "fakeip"
-                    tag = "dns-fake"
-                    strategy = "ipv4_only"
                 })
                 dns.rules.add(DNSRule_DefaultOptions().apply {
                     inbound = listOf("tun-in")
                     server = "dns-fake"
                     disable_cache = true
+                    applyDnsStrategy("ipv4_only")
                 })
             }
-            // avoid loopback
-            dns.rules.add(0, DNSRule_DefaultOptions().apply {
-                outbound = mutableListOf("any")
-                server = "dns-direct"
-            })
             // force bypass (always top DNS rule)
             if (domainListDNSDirectForce.isNotEmpty()) {
                 dns.rules.add(0, DNSRule_DefaultOptions().apply {
                     makeSingBoxRule(domainListDNSDirectForce.toHashSet().toList())
                     server = "dns-direct"
+                    applyDnsStrategy(directDnsStrategy)
                 })
             }
         }

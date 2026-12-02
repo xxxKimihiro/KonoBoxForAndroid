@@ -67,6 +67,8 @@ fun SingBoxOptions.DNSRule_DefaultOptions.checkEmpty(): Boolean {
     if (domain_regex?.isNotEmpty() == true) return false
     if (domain_keyword?.isNotEmpty() == true) return false
     if (user_id?.isNotEmpty() == true) return false
+    if (!action.isNullOrBlank()) return false
+    if (!rcode.isNullOrBlank()) return false
     return true
 }
 
