@@ -4,26 +4,18 @@ set -e
 source "buildScript/init/env.sh"
 ENV_NB4A=1
 source "buildScript/lib/core/get_source_env.sh"
-pushd ..
 
-####
-
-if [ ! -d "sing-box" ]; then
-  git clone --no-checkout https://github.com/MatsuriDayo/sing-box.git
+missing=0
+for dir in packages/sing-box packages/libneko packages/gomobile; do
+  if [ ! -d "$dir" ]; then
+    echo "missing $dir (expected in-repo sources, not a sibling clone)" >&2
+    missing=1
+  fi
+done
+if [ "$missing" -ne 0 ]; then
+  exit 1
 fi
-pushd sing-box
-git checkout "$COMMIT_SING_BOX"
-popd
 
-####
-
-if [ ! -d "libneko" ]; then
-  git clone --no-checkout https://github.com/MatsuriDayo/libneko.git
-fi
-pushd libneko
-git checkout "$COMMIT_LIBNEKO"
-popd
-
-####
-
-popd
+echo "using packages/sing-box (pin $COMMIT_SING_BOX)"
+echo "using packages/libneko (pin $COMMIT_LIBNEKO)"
+echo "using packages/gomobile (pin $COMMIT_GOMOBILE)"

@@ -18,10 +18,10 @@ need to reinstall it:
 - gomobile tools `gomobile-matsuri` / `gobind-matsuri` in `~/go/bin` (symlinked into `/usr/local/bin`).
 - Prebuilt native core `app/libs/libcore.aar` (gitignored) and geo assets under
   `app/src/main/assets/sing-box/` (gitignored).
-- `sing-box` / `libneko` sources cloned at `/sing-box` and `/libneko` (required by
-  `libcore/go.mod` replace directives that point at `../../sing-box` and `../../libneko`;
-  because this repo is checked out at `/workspace`, those resolve to the filesystem root,
-  which is only writable via sudo — the clones were created during setup).
+- `sing-box` / `libneko` / Matsuri `gomobile` sources live in-repo under
+  `packages/sing-box`, `packages/libneko`, and `packages/gomobile` (imported with
+  `git subtree` so upstream history is preserved). `libcore/go.mod` replace
+  directives point at `../packages/sing-box` and `../packages/libneko`.
 
 ### Build / run commands (standard flow)
 
@@ -41,10 +41,10 @@ need to reinstall it:
 `libcore.aar` is heavy to build and is treated like a cached artifact (same as CI, which
 caches it). Rebuild only when needed:
 
-- `./run lib core` — checks out the pinned `sing-box`/`libneko` commits (from
-  `buildScript/lib/core/get_source_env.sh`) into `/sing-box` and `/libneko`, then runs
-  `gomobile-matsuri bind`. This requires `~/go/bin` (or `/usr/local/bin`) on PATH so the
-  `gomobile-matsuri init` step in `libcore/init.sh` resolves.
+- `./run lib core` — uses the in-repo `packages/sing-box`, `packages/libneko`, and
+  `packages/gomobile` trees (tips recorded in `buildScript/lib/core/get_source_env.sh`),
+  then runs `gomobile-matsuri bind`. This requires `~/go/bin` (or `/usr/local/bin`) on
+  PATH so the `gomobile-matsuri init` step in `libcore/init.sh` resolves.
 - Refresh geo assets (network, hits GitHub releases): `./run init action gradle`.
 
 ### Running the app on an emulator (no KVM caveat — important)
@@ -72,12 +72,11 @@ This VM has **no `/dev/kvm`**, so the emulator runs under slow software CPU emul
 
 ### Core version (sing-box / libcore)
 
-- The core is pinned in `buildScript/lib/core/get_source_env.sh` to MatsuriDayo's
-  `sing-box` `1.12.19-neko-1` and `libneko`; both are already the **tip** of the fork's
-  maintenance branches (`/sing-box` `1.12.x`, `/libneko` default), so there is no newer
-  in-lineage version to bump to. Moving to vanilla SagerNet `sing-box` 1.13.x is a
-  fork migration (libcore's `box.go`/`box_include.go` depend on neko-specific APIs) and
-  is not a drop-in bump.
+- The core currently vendored in `packages/sing-box` is MatsuriDayo's
+  `sing-box` `1.12.19-neko-1` (and `packages/libneko` at its matching pin). History is
+  kept so later syncs can `git subtree pull` Matsuri `1.14.x` or official SagerNet
+  tags and re-apply the neko patches. libcore's `box.go`/`box_include.go` depend on
+  those neko-specific APIs, so a vanilla official bump is not drop-in.
 - libcore now enables the **Tailscale** endpoint + MagicDNS transport (`box_include.go`).
   This pulls `github.com/sagernet/tailscale` into `libcore/go.mod`/`go.sum` and grows
   `libcore.aar` (~38MB → ~51MB). If you change `libcore/`, rebuild with `./run lib core`.

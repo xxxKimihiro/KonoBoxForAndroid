@@ -7,20 +7,20 @@ if [ -z "$GOPATH" ]; then
     GOPATH=$(go env GOPATH)
 fi
 
-# Install gomobile
+GOMOBILE_SRC="$(cd "$(dirname "$0")/../packages/gomobile" && pwd)"
+if [ ! -d "$GOMOBILE_SRC/cmd/gomobile" ] || [ ! -d "$GOMOBILE_SRC/cmd/gobind" ]; then
+    echo "missing packages/gomobile (expected $GOMOBILE_SRC)" >&2
+    exit 1
+fi
+
+# Install gomobile from the in-repo Matsuri fork
 if [ ! -f "$GOPATH/bin/gomobile-matsuri" ]; then
-    git clone https://github.com/MatsuriDayo/gomobile.git
-    pushd gomobile
-	git checkout origin/master2
-    pushd cmd
-    pushd gomobile
+    pushd "$GOMOBILE_SRC/cmd/gomobile"
     go install -v
     popd
-    pushd gobind
+    pushd "$GOMOBILE_SRC/cmd/gobind"
     go install -v
     popd
-    popd
-    rm -rf gomobile
     mv "$GOPATH/bin/gomobile" "$GOPATH/bin/gomobile-matsuri"
     mv "$GOPATH/bin/gobind" "$GOPATH/bin/gobind-matsuri"
 fi
