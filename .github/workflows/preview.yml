@@ -47,6 +47,11 @@ jobs:
           path: |
             app/libs/libcore.aar
           key: ${{ hashFiles('.github/workflows/*', 'golang_status', 'libcore_status') }}
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
       - name: Gradle cache
         uses: actions/cache@v5
         with:
@@ -57,7 +62,11 @@ jobs:
           BUILD_PLUGIN: none
         run: |
           echo "sdk.dir=${ANDROID_HOME}" > local.properties
-          echo "ndk.dir=${ANDROID_HOME}/ndk/25.0.8775105" >> local.properties
+          NDK_DIR="${ANDROID_HOME}/ndk/25.0.8775105"
+          if [ ! -f "$NDK_DIR/source.properties" ]; then
+            NDK_DIR="${ANDROID_NDK_HOME}"
+          fi
+          echo "ndk.dir=${NDK_DIR}" >> local.properties
           export LOCAL_PROPERTIES="${{ secrets.LOCAL_PROPERTIES }}"
           ./run init action gradle
           ./gradlew app:assemblePreviewRelease
