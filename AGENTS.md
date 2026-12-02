@@ -72,11 +72,14 @@ This VM has **no `/dev/kvm`**, so the emulator runs under slow software CPU emul
 
 ### Core version (sing-box / libcore)
 
-- The core currently vendored in `packages/sing-box` is MatsuriDayo's
-  `sing-box` `1.12.19-neko-1` (and `packages/libneko` at its matching pin). History is
-  kept so later syncs can `git subtree pull` Matsuri `1.14.x` or official SagerNet
-  tags and re-apply the neko patches. libcore's `box.go`/`box_include.go` depend on
-  those neko-specific APIs, so a vanilla official bump is not drop-in.
+- The core currently vendored in `packages/sing-box` is official SagerNet
+  `sing-box` `v1.14.7` plus the Matsuri neko hooks, stamped `1.14.7-neko-1`
+  (and `packages/libneko` at its matching pin). History is kept so later syncs
+  can `git subtree merge` a newer official tag and re-apply the neko patches.
+  libcore's `box.go`/`box_include.go`/`platform_box.go` implement those
+  neko-specific APIs, so a vanilla official bump is not drop-in. GitHub Actions
+  is pinned to Go 1.26 (required by 1.14.7). Do not float to Go 1.27 until
+  Matsuri gomobile no longer depends on the removed `gotypesalias` GODEBUG.
 - libcore now enables the **Tailscale** endpoint + MagicDNS transport (`box_include.go`).
   This pulls `github.com/sagernet/tailscale` into `libcore/go.mod`/`go.sum` and grows
   `libcore.aar` (~38MB → ~51MB). If you change `libcore/`, rebuild with `./run lib core`.
