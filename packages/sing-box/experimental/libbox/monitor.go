@@ -1,7 +1,8 @@
 package libbox
 
 import (
-	"github.com/sagernet/sing-tun"
+	"github.com/sagernet/sing-box/service/powerreport"
+	tun "github.com/sagernet/sing-tun"
 	"github.com/sagernet/sing/common/control"
 	E "github.com/sagernet/sing/common/exceptions"
 	"github.com/sagernet/sing/common/logger"
@@ -15,10 +16,10 @@ var (
 
 type platformDefaultInterfaceMonitor struct {
 	*platformInterfaceWrapper
-	logger      logger.Logger
-	element     *list.Element[tun.NetworkUpdateCallback]
-	callbacks   list.List[tun.DefaultInterfaceUpdateCallback]
-	myInterface string
+	logger                      logger.Logger
+	callbacks                   list.List[tun.DefaultInterfaceUpdateCallback]
+	myInterfaces                []string
+	defaultInterfaceInitialized bool
 }
 
 func (m *platformDefaultInterfaceMonitor) Start() error {
@@ -69,6 +70,24 @@ func (m *platformDefaultInterfaceMonitor) UpdateDefaultInterface(interfaceName s
 }
 
 func (m *platformDefaultInterfaceMonitor) updateDefaultInterface(interfaceName string, interfaceIndex32 int32, isExpensive bool, isConstrained bool) {
+	var recorder *powerreport.Recorder
+	if m.powerManager != nil {
+		recorder = m.powerManager.Recorder()
+	}
+	if recorder != nil {
+		networkType := interfaceName
+		if interfaceIndex32 == -1 {
+			networkType = "none"
+		} else {
+			if isExpensive {
+				networkType += ",expensive"
+			}
+			if isConstrained {
+				networkType += ",constrained"
+			}
+		}
+		recorder.UpdateNetworkType(networkType)
+	}
 	m.isExpensive = isExpensive
 	m.isConstrained = isConstrained
 	err := m.networkManager.UpdateInterfaces()
@@ -78,6 +97,7 @@ func (m *platformDefaultInterfaceMonitor) updateDefaultInterface(interfaceName s
 	m.defaultInterfaceAccess.Lock()
 	if interfaceIndex32 == -1 {
 		m.defaultInterface = nil
+		m.defaultInterfaceInitialized = true
 		callbacks := m.callbacks.Array()
 		m.defaultInterfaceAccess.Unlock()
 		for _, callback := range callbacks {
@@ -93,10 +113,11 @@ func (m *platformDefaultInterfaceMonitor) updateDefaultInterface(interfaceName s
 		return
 	}
 	m.defaultInterface = newInterface
-	if oldInterface != nil && oldInterface.Name == m.defaultInterface.Name && oldInterface.Index == m.defaultInterface.Index {
+	if m.defaultInterfaceInitialized && oldInterface != nil && oldInterface.Name == m.defaultInterface.Name && oldInterface.Index == m.defaultInterface.Index {
 		m.defaultInterfaceAccess.Unlock()
 		return
 	}
+	m.defaultInterfaceInitialized = true
 	callbacks := m.callbacks.Array()
 	m.defaultInterfaceAccess.Unlock()
 	for _, callback := range callbacks {
@@ -107,11 +128,11 @@ func (m *platformDefaultInterfaceMonitor) updateDefaultInterface(interfaceName s
 func (m *platformDefaultInterfaceMonitor) RegisterMyInterface(interfaceName string) {
 	m.defaultInterfaceAccess.Lock()
 	defer m.defaultInterfaceAccess.Unlock()
-	m.myInterface = interfaceName
+	m.myInterfaces = append(m.myInterfaces, interfaceName)
 }
 
-func (m *platformDefaultInterfaceMonitor) MyInterface() string {
+func (m *platformDefaultInterfaceMonitor) MyInterfaces() []string {
 	m.defaultInterfaceAccess.Lock()
 	defer m.defaultInterfaceAccess.Unlock()
-	return m.myInterface
+	return m.myInterfaces
 }

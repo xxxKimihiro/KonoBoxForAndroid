@@ -2,9 +2,11 @@ package adapter
 
 import (
 	"context"
+	"net/netip"
 
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
+	"github.com/sagernet/sing-tun"
 	N "github.com/sagernet/sing/common/network"
 )
 
@@ -16,6 +18,23 @@ type Outbound interface {
 	Network() []string
 	Dependencies() []string
 	N.Dialer
+}
+
+type OutboundWithPreferredRoutes interface {
+	Outbound
+	PreferredDomain(metadata *InboundContext, domain string) bool
+	PreferredAddress(metadata *InboundContext, address netip.Addr) bool
+}
+
+type OutboundWithMultiplex interface {
+	Outbound
+	MultiplexEnabled() bool
+}
+
+type FlowOutbound interface {
+	Outbound
+	tun.Port
+	PreMatchFlow(network string, destination netip.Addr) PreMatchAction
 }
 
 type OutboundRegistry interface {
