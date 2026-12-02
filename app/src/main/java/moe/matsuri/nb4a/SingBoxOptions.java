@@ -364,8 +364,29 @@ public class SingBoxOptions {
 
     public static class DNSServerOptions extends SingBoxOption {
 
+        public String type;
+
         public String tag;
 
+        public String server;
+
+        public Integer server_port;
+
+        public String path;
+
+        @SerializedName("interface")
+        public String interface_;
+
+        public String domain_resolver;
+
+        public String inet4_range;
+
+        public String inet6_range;
+
+        public String detour;
+
+        // Legacy fields kept so older custom JSON can still be modeled, but they
+        // must not be written for generated config (removed in sing-box 1.14).
         public String address;
 
         public String address_resolver;
@@ -375,8 +396,6 @@ public class SingBoxOptions {
         public Long address_fallback_delay;
 
         public String strategy;
-
-        public String detour;
 
     }
 
@@ -1098,6 +1117,8 @@ public class SingBoxOptions {
 
         public Integer default_mark;
 
+        public String default_domain_resolver;
+
     }
 
 
@@ -1276,7 +1297,13 @@ public class SingBoxOptions {
 
         public Boolean invert;
 
+        public String action;
+
+        public String rcode;
+
         public String server;
+
+        public String strategy;
 
         public Boolean disable_cache;
 
@@ -4563,7 +4590,13 @@ public class SingBoxOptions {
 
         public Boolean invert;
 
+        public String action;
+
+        public String rcode;
+
         public String server;
+
+        public String strategy;
 
         public Boolean disable_cache;
 
