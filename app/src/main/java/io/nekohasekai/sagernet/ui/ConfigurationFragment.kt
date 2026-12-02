@@ -611,7 +611,7 @@ class ConfigurationFragment @JvmOverloads constructor(
 
     fun checkConnectionModeMenu() {
         if (select) return
-        if (!::toolbar.isInitialized) return
+        if (!isToolbarReady()) return
         val proxyItem = toolbar.menu.findItem(R.id.action_connection_mode_proxy) ?: return
         val tsItem = toolbar.menu.findItem(R.id.action_connection_mode_tailscale) ?: return
         val tailscaleOnly = DataStore.isTailscaleOnly()

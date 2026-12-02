@@ -15,6 +15,8 @@ open class ToolbarFragment : Fragment {
 
     lateinit var toolbar: Toolbar
 
+    protected fun isToolbarReady(): Boolean = ::toolbar.isInitialized
+
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         toolbar = view.findViewById(R.id.toolbar)
