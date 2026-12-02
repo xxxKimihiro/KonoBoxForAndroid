@@ -42,33 +42,39 @@ jobs:
 
           VERSION_NAME=$(grep '^VERSION_NAME=' nb4a.properties | cut -d= -f2)
           VERSION_CODE=$(grep '^VERSION_CODE=' nb4a.properties | cut -d= -f2)
-          VERSION_CODE=$((VERSION_CODE + 1))
 
-          if [ -n "${INPUT_VERSION}" ]; then
-            VERSION_NAME="${INPUT_VERSION}"
+          if [ -n "${INPUT_VERSION}" ] && [ "${INPUT_VERSION}" = "${VERSION_NAME}" ]; then
+            echo "Already at VERSION_NAME=${VERSION_NAME} VERSION_CODE=${VERSION_CODE}, skipping bump"
+            cat nb4a.properties
           else
-            major=$(echo "${VERSION_NAME}" | cut -d. -f1)
-            minor=$(echo "${VERSION_NAME}" | cut -d. -f2)
-            patch=$(echo "${VERSION_NAME}" | cut -d. -f3)
-            if [ -z "${major}" ] || [ -z "${minor}" ] || [ -z "${patch}" ]; then
-              echo "VERSION_NAME must look like major.minor.patch, got: ${VERSION_NAME}" >&2
-              exit 1
+            VERSION_CODE=$((VERSION_CODE + 1))
+
+            if [ -n "${INPUT_VERSION}" ]; then
+              VERSION_NAME="${INPUT_VERSION}"
+            else
+              major=$(echo "${VERSION_NAME}" | cut -d. -f1)
+              minor=$(echo "${VERSION_NAME}" | cut -d. -f2)
+              patch=$(echo "${VERSION_NAME}" | cut -d. -f3)
+              if [ -z "${major}" ] || [ -z "${minor}" ] || [ -z "${patch}" ]; then
+                echo "VERSION_NAME must look like major.minor.patch, got: ${VERSION_NAME}" >&2
+                exit 1
+              fi
+              patch=$((patch + 1))
+              VERSION_NAME="${major}.${minor}.${patch}"
             fi
-            patch=$((patch + 1))
-            VERSION_NAME="${major}.${minor}.${patch}"
+
+            sed -i "s/^VERSION_NAME=.*/VERSION_NAME=${VERSION_NAME}/" nb4a.properties
+            sed -i "s/^VERSION_CODE=.*/VERSION_CODE=${VERSION_CODE}/" nb4a.properties
+
+            echo "Bumped to VERSION_NAME=${VERSION_NAME} VERSION_CODE=${VERSION_CODE}"
+            cat nb4a.properties
+
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add nb4a.properties
+            git commit -m "Bump version to ${VERSION_NAME} (${VERSION_CODE})"
+            git push
           fi
-
-          sed -i "s/^VERSION_NAME=.*/VERSION_NAME=${VERSION_NAME}/" nb4a.properties
-          sed -i "s/^VERSION_CODE=.*/VERSION_CODE=${VERSION_CODE}/" nb4a.properties
-
-          echo "Bumped to VERSION_NAME=${VERSION_NAME} VERSION_CODE=${VERSION_CODE}"
-          cat nb4a.properties
-
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add nb4a.properties
-          git commit -m "Bump version to ${VERSION_NAME} (${VERSION_CODE})"
-          git push
 
           {
             echo "version_name=${VERSION_NAME}"
@@ -101,7 +107,7 @@ jobs:
         if: steps.cache.outputs.cache-hit != 'true'
         uses: actions/setup-go@v6
         with:
-          go-version: ^1.25
+          go-version: '1.25'
           cache-dependency-path: libcore/go.sum
       - name: Native Build
         if: steps.cache.outputs.cache-hit != 'true'
