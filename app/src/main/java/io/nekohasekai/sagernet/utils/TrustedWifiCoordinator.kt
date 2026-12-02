@@ -61,7 +61,7 @@ object TrustedWifiCoordinator {
     }
 
     private fun haltIfRunning() {
-        val running = DataStore.serviceState.connected || DataStore.serviceState.connecting
+        val running = DataStore.serviceState.started
         if (running) {
             Logs.d("Trusted Wi-Fi: stopping VPN (ssid=${WifiDirectHelper.currentSsid()})")
             DataStore.trustedWifiHaltedVpn = true
@@ -79,7 +79,7 @@ object TrustedWifiCoordinator {
             DataStore.trustedWifiHaltedVpn = false
             return
         }
-        if (DataStore.serviceState.connected || DataStore.serviceState.connecting) {
+        if (DataStore.serviceState.started) {
             DataStore.trustedWifiHaltedVpn = false
             return
         }
