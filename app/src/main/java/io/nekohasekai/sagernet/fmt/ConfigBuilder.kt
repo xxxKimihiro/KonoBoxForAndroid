@@ -840,13 +840,15 @@ fun buildConfig(
             }
         }
 
-        dns.servers.add(dnsServerFromAddress("local", "dns-local", detour = TAG_DIRECT))
+        // sing-box rejects "detour" to an empty direct outbound (type=direct with
+        // no dial fields). TAG_DIRECT / TAG_BYPASS are always that; in Tailscale-only
+        // mode TAG_PROXY is too. Omitting detour uses the default direct dialer.
+        dns.servers.add(dnsServerFromAddress("local", "dns-local"))
 
         dns.servers.add(
             dnsServerFromAddress(
                 directDNS.firstOrNull() ?: throw Exception("No direct DNS, check your settings!"),
                 "dns-direct",
-                detour = TAG_DIRECT,
                 domainResolver = "dns-local",
             )
         )
@@ -857,7 +859,7 @@ fun buildConfig(
                 dnsServerFromAddress(
                     it ?: throw Exception("No remote DNS, check your settings!"),
                     "dns-remote",
-                    detour = TAG_PROXY,
+                    detour = if (tailscaleOnly) null else TAG_PROXY,
                     domainResolver = "dns-direct",
                 )
             )
@@ -892,12 +894,15 @@ fun buildConfig(
             // 控制面 DNS 始终走直连解析：dns-remote 依赖 TAG_PROXY，选中节点失效
             // （如 Reality 校验失败）时会拖垮 Tailscale 启动，进而表现为订阅/代理起不来。
             // TCP 经 detour=TAG_PROXY：热切时 selector 选到 bypass 即等价直连。
+            // Omit detour when it would be an empty direct outbound (same check as DNS).
             val tsDetour =
-                if (tailscaleOnly || (wifiDirect && !wifiDirectFeature)) TAG_DIRECT else TAG_PROXY
+                if (tailscaleOnly || (wifiDirect && !wifiDirectFeature)) null else TAG_PROXY
             endpoints.add(Endpoint_TailscaleOptions().apply {
                     type = "tailscale"
                     tag = tsTag
-                    detour = tsDetour
+                    if (!tsDetour.isNullOrBlank()) {
+                        detour = tsDetour
+                    }
                     domain_resolver = "dns-direct"
                     auth_key = DataStore.tailscaleAuthKey
                     accept_routes = DataStore.tailscaleAcceptRoutes
