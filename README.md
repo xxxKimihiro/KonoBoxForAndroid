@@ -25,7 +25,7 @@ Prefer the `arm64-v8a` APK on modern phones.
 ## 相对上游的主要改动 / Changes from upstream
 
 * 应用更名为 **KonoBox**（`moe.konobox`）
-* **Tailscale**：以 endpoint 接入；控制面/数据面先经当前选中的订阅节点，再进入 tailnet
+* **Tailscale**：以 endpoint 接入；可在「代理」与「仅 Tailscale」间切换。代理模式下控制面/数据面先经当前订阅节点；仅 Tailscale 模式不走代理，普通上网直连
 * **自动出站**：全局「顺序 fallback / 延迟 urltest」（探测复用连接测试 URL）；可自建「自动出站组」子集，支持选中连接或作为路由出站
 * **可信 Wi‑Fi**：白名单 SSID 下可选「保持 VPN 并全部直连」，或「直接停掉 VPN」，离开后再恢复
 * **节点锁定**：配置卡片右上角钉子可锁定当前节点，测速和自动切换不会改走其他节点；订阅更新按名称跟随锁定
@@ -38,7 +38,7 @@ Prefer the `arm64-v8a` APK on modern phones.
   * 订阅拉取可设置超时秒数（默认 8 秒）；代理路径失败或超时后，默认可走底层网络直连重试
 
 * Rebranded as **KonoBox** (`moe.konobox`)
-* **Tailscale** endpoint: control/data plane goes through the selected subscription node first, then into the tailnet
+* **Tailscale** endpoint: switch between Proxy (control/data plane goes through the selected subscription node first) and Tailscale-only (no proxy; regular traffic is Direct)
 * **Auto outbound**: global ordered fallback / latency urltest (probes reuse Connection Test URL); custom Auto Outbound Groups usable as the selected profile or a route outbound
 * **Trusted Wi‑Fi**: on a whitelisted SSID, either keep the VPN up and send all traffic Direct, or stop the VPN entirely and restore it when leaving
 * **Pinned node**: pin icon on the profile card locks that node so speed tests and auto switch will not move off it; subscription updates follow the pin by name
@@ -86,12 +86,14 @@ Only outbounds / nodes are parsed; routing rules and similar metadata are ignore
 ## Tailscale 简要说明 / Tailscale notes
 
 1. 在全局设置中启用 Tailscale，并填入 auth key（`tskey-...`）
-2. 选择可用的订阅节点后连接 VPN
-3. Control server / Hostname / Exit node / Accept subnet routes 等一般可留空或保持默认
+2. 主界面右上角三个点菜单里，URL Test 下面可切换「连接模式」：代理（经当前订阅节点加入 tailnet）或仅 Tailscale（不走代理，普通上网直连）
+3. 用右下角按钮连接 VPN。仅 Tailscale 模式不必先选节点；若填写了 Exit node，全部流量会经该出口
+4. Control server / Hostname / Accept subnet routes 等一般可留空或保持默认。仅 Tailscale 时，可信 Wi‑Fi「直接停掉 VPN」不会自动断开
 
 1. Enable Tailscale in global settings and paste an auth key (`tskey-...`)
-2. Select a working subscription node, then connect the VPN
-3. Control server / Hostname / Exit node / Accept subnet routes can usually stay empty / default
+2. On the main screen, open the overflow menu (⋯). Under URL Test, switch Connection mode: Proxy (join the tailnet through the selected subscription node) or Tailscale only (no proxy; regular traffic is Direct)
+3. Connect with the FAB. Tailscale-only mode does not require a selected node. If an Exit node is set, all traffic goes through it
+4. Control server / Hostname / Accept subnet routes can usually stay empty / default. In Tailscale-only mode, Trusted Wi‑Fi “stop the VPN” will not disconnect automatically
 
 ## 可信 Wi‑Fi / Trusted Wi‑Fi
 

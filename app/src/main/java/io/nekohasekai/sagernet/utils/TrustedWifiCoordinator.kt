@@ -17,8 +17,10 @@ import io.nekohasekai.sagernet.ktx.Logs
 object TrustedWifiCoordinator {
 
     fun isStopVpnMode(): Boolean {
+        // Tailscale-only mode must keep the VPN up so the tailnet stays reachable.
         return DataStore.wifiDirectEnabled &&
-            DataStore.wifiTrustedAction == WifiTrustedAction.STOP_VPN
+            DataStore.wifiTrustedAction == WifiTrustedAction.STOP_VPN &&
+            !DataStore.isTailscaleOnly()
     }
 
     fun syncWatcher(context: Context = SagerNet.application) {
@@ -75,7 +77,7 @@ object TrustedWifiCoordinator {
 
     private fun resumeIfHalted() {
         if (!DataStore.trustedWifiHaltedVpn) return
-        if (DataStore.selectedProxy <= 0L) {
+        if (DataStore.selectedProxy <= 0L && !DataStore.isTailscaleOnly()) {
             DataStore.trustedWifiHaltedVpn = false
             return
         }
