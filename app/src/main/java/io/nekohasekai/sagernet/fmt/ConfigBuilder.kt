@@ -142,14 +142,15 @@ fun buildConfig(
         return list
     }
 
+    val tailscaleOnly = !forTest && !forExport && DataStore.isTailscaleOnly()
     val extraRules = if (forTest) listOf() else SagerDatabase.rulesDao.enabledRules()
     val extraProxies =
-        if (forTest) mapOf() else SagerDatabase.proxyDao.getEntities(extraRules.mapNotNull { rule ->
+        if (forTest || tailscaleOnly) mapOf() else SagerDatabase.proxyDao.getEntities(extraRules.mapNotNull { rule ->
             rule.outbound.takeIf { it > 0 && it != proxy.id }
         }.toHashSet().toList()).associateBy { it.id }
     // autoSwitchOnFail：把当前分组成员都放进 selector，连接失败时可热切换而不必整表重建
     val buildSelector =
-        !forTest && group != null && !forExport && !nodePinned &&
+        !tailscaleOnly && !forTest && group != null && !forExport && !nodePinned &&
             autoOutboundMode == AutoOutboundMode.OFF &&
             (group.isSelector || DataStore.autoSwitchOnFail)
     val userDNSRuleList = mutableListOf<DNSRule_DefaultOptions>()
@@ -163,9 +164,10 @@ fun buildConfig(
         .mapNotNull { dns -> dns.trim().takeIf { it.isNotBlank() && !it.startsWith("#") } }
     val enableDnsRouting = DataStore.enableDnsRouting
     // Feature enabled → build hot-switch-friendly config (selector can pick bypass).
-    val wifiDirectFeature = !forTest && !forExport && DataStore.wifiDirectEnabled &&
+    // Tailscale-only mode stays on its own routing and ignores Trusted Wi‑Fi switches.
+    val wifiDirectFeature = !tailscaleOnly && !forTest && !forExport && DataStore.wifiDirectEnabled &&
         DataStore.wifiTrustedAction == WifiTrustedAction.DIRECT
-    val wifiDirect = !forTest && WifiDirectHelper.shouldUseDirect()
+    val wifiDirect = !tailscaleOnly && !forTest && WifiDirectHelper.shouldUseDirect()
     if (!forTest) DataStore.wifiDirectActive = wifiDirect
     // FakeDNS + Direct is unsafe; keep it off whenever Trusted Wi‑Fi hot-switch is built in.
     val useFakeDns = DataStore.enableFakeDns && !forTest && !wifiDirectFeature && !wifiDirect
@@ -573,7 +575,13 @@ fun buildConfig(
 
         // build outbounds
         resultSelectorGroupId = if (buildSelector) group!!.id else -1L
-        when {
+        if (tailscaleOnly) {
+            // No subscription node: TAG_PROXY is direct so existing rules keep a valid target.
+            outbounds.add(Outbound().apply {
+                tag = TAG_PROXY
+                type = "direct"
+            })
+        } else when {
             proxy.requireBean() is AutoGroupBean -> {
                 tagMap[proxy.id] = buildOutboundEntity(0, proxy)
                 resultSelectorGroupId = -1L
@@ -718,7 +726,11 @@ fun buildConfig(
                     0L -> TAG_PROXY
                     -1L -> TAG_BYPASS
                     -2L -> TAG_BLOCK
-                    else -> if (outId == proxy.id) TAG_PROXY else tagMap[outId] ?: ""
+                    else -> when {
+                        tailscaleOnly -> TAG_DIRECT
+                        outId == proxy.id -> TAG_PROXY
+                        else -> tagMap[outId] ?: ""
+                    }
                 }
 
                 _hack_custom_config = rule.config
@@ -855,6 +867,7 @@ fun buildConfig(
         // (proxy or bypass) via dns-remote — no rebuild needed on Wi‑Fi change.
         dns.final_ = when {
             forTest -> "dns-direct"
+            tailscaleOnly -> "dns-direct"
             wifiDirectFeature -> "dns-remote"
             wifiDirect -> "dns-direct"
             else -> "dns-remote"
@@ -876,7 +889,7 @@ fun buildConfig(
             // （如 Reality 校验失败）时会拖垮 Tailscale 启动，进而表现为订阅/代理起不来。
             // TCP 经 detour=TAG_PROXY：热切时 selector 选到 bypass 即等价直连。
             val tsDetour =
-                if (wifiDirect && !wifiDirectFeature) TAG_DIRECT else TAG_PROXY
+                if (tailscaleOnly || (wifiDirect && !wifiDirectFeature)) TAG_DIRECT else TAG_PROXY
             endpoints = mutableListOf<SingBoxOption>().apply {
                 add(Endpoint_TailscaleOptions().apply {
                     type = "tailscale"
@@ -914,6 +927,11 @@ fun buildConfig(
                 domain = tsDnsDomains.distinct()
                 server = "dns-direct"
             })
+            if (tailscaleOnly) {
+                // Exit node: all remaining traffic goes through the tailscale endpoint.
+                // Otherwise only tailnet CIDRs (rule above) use it; everything else is Direct.
+                route.final_ = if (DataStore.tailscaleExitNode.isNotBlank()) tsTag else TAG_DIRECT
+            }
         }
 
         if (forTest) {
@@ -975,7 +993,9 @@ fun buildConfig(
         if (!forTest) _hack_custom_config = DataStore.globalCustomConfig
     }.let {
         val configMap = it.asMap()
-        Util.mergeJSON(configMap, proxy.requireBean().customConfigJson)
+        if (!tailscaleOnly) {
+            Util.mergeJSON(configMap, proxy.requireBean().customConfigJson ?: "")
+        }
         ConfigBuildResult(
             gson.toJson(configMap),
             externalIndexMap,

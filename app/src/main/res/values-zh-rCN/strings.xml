@@ -552,4 +552,19 @@
     <string name="subscription_update_force_not_vpn_sum">打开应用时优先用物理网络（绕过 VPN）拉取订阅，避免第一次先连上坏节点后更新卡住。</string>
     <string name="subscription_update_timeout">订阅更新超时（秒）</string>
     <string name="subscription_update_timeout_sum">代理路径拉取超过该秒数仍未返回时放弃，并在开启直连重试时改走底层网络。默认 8 秒。</string>
+    <string name="connection_mode">连接模式</string>
+    <string name="connection_mode_proxy">代理</string>
+    <string name="connection_mode_tailscale_only">仅 Tailscale</string>
+    <string name="connection_mode_tailscale_need_setup">请先在设置里启用 Tailscale 并填写 auth key。</string>
+    <string name="connection_mode_tailscale_exit_node">仅 Tailscale · Exit node</string>
+    <string name="vpn_connected_tailscale">已连接 · 仅 Tailscale</string>
+    <string name="tailscale_enable">启用 Tailscale</string>
+    <string name="tailscale_enable_sum">以 endpoint 加入 tailnet。代理模式下会先经当前订阅节点，仅 Tailscale 模式下则直连加入。</string>
+    <string name="tailscale_auth_key">Auth key</string>
+    <string name="tailscale_auth_key_sum">Tailscale auth key（tskey-…），登录必填。</string>
+    <string name="tailscale_control_url">控制服务器 URL</string>
+    <string name="tailscale_hostname">主机名</string>
+    <string name="tailscale_exit_node">Exit node</string>
+    <string name="tailscale_exit_node_sum">可选。填写后，仅 Tailscale 模式下全部流量会经该出口。也可填名称或 IP。</string>
+    <string name="tailscale_accept_routes">接受子网路由</string>
 </resources>

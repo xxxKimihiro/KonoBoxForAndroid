@@ -180,6 +180,7 @@ class ConfigurationFragment @JvmOverloads constructor(
         if (!select) {
             toolbar.inflateMenu(R.menu.add_profile_menu)
             toolbar.setOnMenuItemClickListener(this)
+            checkConnectionModeMenu()
         } else {
             toolbar.setTitle(titleRes)
             toolbar.setNavigationIcon(R.drawable.ic_navigation_close)
@@ -596,8 +597,54 @@ class ConfigurationFragment @JvmOverloads constructor(
             R.id.action_connection_url_test -> {
                 urlTest()
             }
+
+            R.id.action_connection_mode_proxy -> {
+                applyConnectionMode(false)
+            }
+
+            R.id.action_connection_mode_tailscale -> {
+                applyConnectionMode(true)
+            }
         }
         return true
+    }
+
+    fun checkConnectionModeMenu() {
+        if (select) return
+        if (!isToolbarReady()) return
+        val proxyItem = toolbar.menu.findItem(R.id.action_connection_mode_proxy) ?: return
+        val tsItem = toolbar.menu.findItem(R.id.action_connection_mode_tailscale) ?: return
+        val tailscaleOnly = DataStore.isTailscaleOnly()
+        proxyItem.isChecked = !tailscaleOnly
+        tsItem.isChecked = tailscaleOnly
+        proxyItem.setOnMenuItemClickListener {
+            applyConnectionMode(false)
+            true
+        }
+        tsItem.setOnMenuItemClickListener {
+            applyConnectionMode(true)
+            true
+        }
+    }
+
+    private fun applyConnectionMode(tailscaleOnly: Boolean) {
+        if (tailscaleOnly && !DataStore.isTailscaleConfigured()) {
+            snackbar(getString(R.string.connection_mode_tailscale_need_setup))
+                .setAction(R.string.settings) {
+                    (requireActivity() as MainActivity).displayFragmentWithId(R.id.nav_settings)
+                }.show()
+            checkConnectionModeMenu()
+            return
+        }
+        val changed = DataStore.tailscaleOnlyMode != tailscaleOnly
+        DataStore.tailscaleOnlyMode = tailscaleOnly
+        if (tailscaleOnly) DataStore.trustedWifiHaltedVpn = false
+        checkConnectionModeMenu()
+        if (!changed) return
+        io.nekohasekai.sagernet.utils.TrustedWifiCoordinator.syncWatcher()
+        if (DataStore.serviceState.started) {
+            SagerNet.forceReloadService()
+        }
     }
 
     inner class TestDialog {
@@ -1110,6 +1157,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                 onViewCreated(requireView(), null)
             }
             checkOrderMenu()
+            (parentFragment as? ConfigurationFragment)?.checkConnectionModeMenu()
             configurationListView.requestFocus()
         }
 

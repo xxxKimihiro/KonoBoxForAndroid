@@ -89,7 +89,12 @@ class StatsBar @JvmOverloads constructor(
         if ((state == BaseService.State.Connected).also { hideOnScroll = it }) {
             postWhenStarted {
                 if (allowShow) performShow()
-                setStatus(app.getText(R.string.vpn_connected))
+                setStatus(
+                    app.getText(
+                        if (DataStore.isTailscaleOnly()) R.string.vpn_connected_tailscale
+                        else R.string.vpn_connected
+                    )
+                )
             }
         } else {
             postWhenStarted {

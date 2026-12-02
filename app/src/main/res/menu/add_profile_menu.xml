@@ -105,6 +105,20 @@
                 android:id="@+id/action_connection_url_test"
                 android:title="@string/connection_test_url_test" />
             <item
+                android:id="@+id/action_connection_mode"
+                android:title="@string/connection_mode">
+                <menu>
+                    <group android:checkableBehavior="single">
+                        <item
+                            android:id="@+id/action_connection_mode_proxy"
+                            android:title="@string/connection_mode_proxy" />
+                        <item
+                            android:id="@+id/action_connection_mode_tailscale"
+                            android:title="@string/connection_mode_tailscale_only" />
+                    </group>
+                </menu>
+            </item>
+            <item
                 android:id="@+id/action_connection_test_clear_results"
                 android:title="@string/connection_test_clear_results" />
             <item

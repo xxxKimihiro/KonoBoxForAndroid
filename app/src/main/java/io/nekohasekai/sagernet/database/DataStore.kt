@@ -21,6 +21,9 @@ import io.nekohasekai.sagernet.ktx.parsePort
 import io.nekohasekai.sagernet.ktx.string
 import io.nekohasekai.sagernet.ktx.stringToInt
 import io.nekohasekai.sagernet.ktx.stringToIntIfExists
+import io.nekohasekai.sagernet.R
+import io.nekohasekai.sagernet.fmt.socks.SOCKSBean
+import io.nekohasekai.sagernet.ktx.app
 import moe.matsuri.nb4a.TempDatabase
 
 object DataStore : OnPreferenceDataStoreChangeListener {
@@ -192,6 +195,33 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     var tailscaleHostname by configurationStore.string("tailscaleHostname")
     var tailscaleExitNode by configurationStore.string("tailscaleExitNode")
     var tailscaleAcceptRoutes by configurationStore.boolean("tailscaleAcceptRoutes") { false }
+    var tailscaleOnlyMode by configurationStore.boolean(Key.TAILSCALE_ONLY_MODE) { false }
+
+    fun isTailscaleConfigured(): Boolean =
+        tailscaleEnabled && tailscaleAuthKey.isNotBlank()
+
+    /** Join the tailnet without a subscription proxy. Requires Tailscale to be configured. */
+    fun isTailscaleOnly(): Boolean = tailscaleOnlyMode && isTailscaleConfigured()
+
+    /**
+     * Profile used to start the core. In Tailscale-only mode a selected node is
+     * optional; a placeholder is used when none is selected.
+     */
+    fun resolveServiceProfile(): ProxyEntity? {
+        if (isTailscaleOnly()) {
+            return SagerDatabase.proxyDao.getById(selectedProxy) ?: ProxyEntity(
+                type = ProxyEntity.TYPE_SOCKS,
+                socksBean = SOCKSBean().apply {
+                    initializeDefaultValues()
+                    name = app.getString(R.string.connection_mode_tailscale_only)
+                    serverAddress = "127.0.0.1"
+                    serverPort = 1
+                }
+            )
+        }
+        if (selectedProxy == 0L) return null
+        return SagerDatabase.proxyDao.getById(selectedProxy)
+    }
 
     // protocol
 

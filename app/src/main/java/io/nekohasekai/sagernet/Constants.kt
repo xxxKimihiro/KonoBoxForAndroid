@@ -71,6 +71,9 @@ object Key {
     const val SUBSCRIPTION_UPDATE_FORCE_NOT_VPN_ON_START = "subscriptionUpdateForceNotVpnOnStart"
     /** Seconds before a hung proxy-path subscription fetch is abandoned. */
     const val SUBSCRIPTION_UPDATE_TIMEOUT_SEC = "subscriptionUpdateTimeoutSec"
+
+    /** Connect in Tailscale-only mode: no subscription proxy. */
+    const val TAILSCALE_ONLY_MODE = "tailscaleOnlyMode"
     const val RULES_PROVIDER = "rulesProvider"
     const val LOG_LEVEL = "logLevel"
     const val LOG_BUF_SIZE = "logBufSize"
