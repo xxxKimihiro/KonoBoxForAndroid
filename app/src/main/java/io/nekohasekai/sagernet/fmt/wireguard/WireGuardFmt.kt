@@ -4,38 +4,48 @@ import moe.matsuri.nb4a.SingBoxOptions
 import moe.matsuri.nb4a.utils.Util
 import moe.matsuri.nb4a.utils.listByLineOrComma
 
-fun genReserved(anyStr: String): String {
+fun parseReserved(anyStr: String): List<Int>? {
+    if (anyStr.isBlank()) return null
     try {
         val list = anyStr.listByLineOrComma()
-        val ba = ByteArray(3)
         if (list.size == 3) {
-            list.forEachIndexed { index, s ->
-                val i = s
-                    .replace("[", "")
+            val ints = list.map { s ->
+                s.replace("[", "")
                     .replace("]", "")
                     .replace(" ", "")
-                    .toIntOrNull() ?: return anyStr
-                ba[index] = i.toByte()
+                    .toIntOrNull() ?: return decodeReservedBase64(anyStr)
             }
-            return Util.b64EncodeOneLine(ba)
-        } else {
-            return anyStr
+            return ints
         }
-    } catch (e: Exception) {
-        return anyStr
+        return decodeReservedBase64(anyStr)
+    } catch (_: Exception) {
+        return null
     }
 }
 
-fun buildSingBoxOutboundWireguardBean(bean: WireGuardBean): SingBoxOptions.Outbound_WireGuardOptions {
-    return SingBoxOptions.Outbound_WireGuardOptions().apply {
+private fun decodeReservedBase64(anyStr: String): List<Int>? {
+    return try {
+        val ba = Util.b64Decode(anyStr)
+        if (ba.size != 3) null else ba.map { it.toInt() and 0xFF }
+    } catch (_: Exception) {
+        null
+    }
+}
+
+// sing-box 1.13 removed WireGuard outbound; emit an endpoint instead.
+fun buildSingBoxEndpointWireguardBean(bean: WireGuardBean): SingBoxOptions.Endpoint_WireGuardOptions {
+    return SingBoxOptions.Endpoint_WireGuardOptions().apply {
         type = "wireguard"
-        server = bean.serverAddress
-        server_port = bean.serverPort
-        local_address = bean.localAddress.listByLineOrComma()
+        address = bean.localAddress.listByLineOrComma()
         private_key = bean.privateKey
-        peer_public_key = bean.peerPublicKey
-        pre_shared_key = bean.peerPreSharedKey
         mtu = bean.mtu
-        if (bean.reserved.isNotBlank()) reserved = genReserved(bean.reserved)
+        peers = listOf(SingBoxOptions.Endpoint_WireGuardPeer().apply {
+            address = bean.serverAddress
+            port = bean.serverPort
+            public_key = bean.peerPublicKey
+            if (bean.peerPreSharedKey.isNotBlank()) pre_shared_key = bean.peerPreSharedKey
+            allowed_ips = listOf("0.0.0.0/0", "::/0")
+            parseReserved(bean.reserved)?.let { reserved = it }
+        })
     }
 }

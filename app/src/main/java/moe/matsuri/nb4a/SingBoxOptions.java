@@ -2365,6 +2365,9 @@ public class SingBoxOptions {
 
         public Integer mtu;
 
+        // Generate note: Listable (replaces inet4_address / inet6_address, removed in 1.12)
+        public List<String> address;
+
         // Generate note: Listable
         public List<String> inet4_address;
 
@@ -2838,6 +2841,53 @@ public class SingBoxOptions {
 
     }
 
+    public static class Endpoint_WireGuardOptions extends Outbound {
+
+        public Boolean system;
+
+        public String name;
+
+        public Integer mtu;
+
+        // Generate note: Listable
+        public List<String> address;
+
+        public String private_key;
+
+        public Integer listen_port;
+
+        public List<Endpoint_WireGuardPeer> peers;
+
+        public String udp_timeout;
+
+        public Integer workers;
+
+        // DialerOptions (detour / domain_resolver may be set when chained)
+        public String detour;
+
+        public String domain_resolver;
+
+    }
+
+    public static class Endpoint_WireGuardPeer extends SingBoxOption {
+
+        public String address;
+
+        public Integer port;
+
+        public String public_key;
+
+        public String pre_shared_key;
+
+        // Generate note: Listable
+        public List<String> allowed_ips;
+
+        public Integer persistent_keepalive_interval;
+
+        public List<Integer> reserved;
+
+    }
+
     public static class WireGuardPeer extends SingBoxOption {
 
         // Generate note: nested type ServerOptions
@@ -2864,6 +2914,9 @@ public class SingBoxOptions {
         public String interface_name;
 
         public Integer mtu;
+
+        // Generate note: Listable (replaces inet4_address / inet6_address, removed in 1.12)
+        public List<String> address;
 
         // Generate note: Listable
         public List<String> inet4_address;
@@ -4517,6 +4570,8 @@ public class SingBoxOptions {
         public String action;
 
         public String outbound;
+
+        public String strategy;
 
     }
 

@@ -161,5 +161,6 @@ fun SingBoxOptions.Rule_DefaultOptions.checkEmpty(): Boolean {
     if (source_ip_cidr?.isNotEmpty() == true) return false
     //
     if (!_hack_custom_config.isNullOrBlank()) return false
+    if (!action.isNullOrBlank()) return false
     return true
 }
