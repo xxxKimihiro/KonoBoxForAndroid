@@ -54,14 +54,23 @@ object Key {
     const val NETWORK_CHANGE_RESET_CONNECTIONS = "networkChangeResetConnections"
     const val WAKE_RESET_CONNECTIONS = "wakeResetConnections"
 
-    // Trusted Wi‑Fi: keep VPN connected but route via Direct
+    // Trusted Wi-Fi: keep VPN connected but route via Direct, or stop the VPN
     const val WIFI_DIRECT_ENABLED = "wifiDirectEnabled"
     const val WIFI_DIRECT_SSIDS = "wifiDirectSsids"
+    const val WIFI_TRUSTED_ACTION = "wifiTrustedAction"
+    const val TRUSTED_WIFI_HALTED_VPN = "trustedWifiHaltedVpn"
+
+    /** Pin a node so urltest / fallback / fail-over cannot switch away. */
+    const val PINNED_PROXY_ID = "pinnedProxyId"
 
     /** Check all subscriptions when the app starts (MainActivity). */
     const val UPDATE_SUBSCRIPTIONS_ON_START = "updateSubscriptionsOnStart"
     /** On subscription fetch failure via proxy, retry outside the VPN tunnel. */
     const val SUBSCRIPTION_UPDATE_DIRECT_FALLBACK = "subscriptionUpdateDirectFallback"
+    /** On app start, fetch subscriptions on the NOT_VPN network first. */
+    const val SUBSCRIPTION_UPDATE_FORCE_NOT_VPN_ON_START = "subscriptionUpdateForceNotVpnOnStart"
+    /** Seconds before a hung proxy-path subscription fetch is abandoned. */
+    const val SUBSCRIPTION_UPDATE_TIMEOUT_SEC = "subscriptionUpdateTimeoutSec"
     const val RULES_PROVIDER = "rulesProvider"
     const val LOG_LEVEL = "logLevel"
     const val LOG_BUF_SIZE = "logBufSize"
@@ -196,6 +205,11 @@ object AutoOutboundMode {
     const val OFF = 0
     const val ORDER = 1
     const val LATENCY = 2
+}
+
+object WifiTrustedAction {
+    const val DIRECT = 0
+    const val STOP_VPN = 1
 }
 
 object Action {

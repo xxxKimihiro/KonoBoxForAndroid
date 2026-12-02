@@ -10,6 +10,7 @@ import io.nekohasekai.sagernet.bg.SubscriptionUpdater
 import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.ktx.app
 import io.nekohasekai.sagernet.ktx.runOnDefaultDispatcher
+import io.nekohasekai.sagernet.utils.TrustedWifiCoordinator
 
 class BootReceiver : BroadcastReceiver() {
     companion object {
@@ -29,6 +30,7 @@ class BootReceiver : BroadcastReceiver() {
 
         if (!DataStore.persistAcrossReboot) {   // sanity check
             enabled = false
+            TrustedWifiCoordinator.syncWatcher(context)
             return
         }
 
@@ -37,6 +39,13 @@ class BootReceiver : BroadcastReceiver() {
             else -> Build.VERSION.SDK_INT < 24 || SagerNet.user.isUserUnlocked
         } && DataStore.selectedProxy > 0
 
-        if (doStart) SagerNet.startService()
+        TrustedWifiCoordinator.syncWatcher(context)
+        if (doStart) {
+            if (TrustedWifiCoordinator.shouldSuppressStart()) {
+                DataStore.trustedWifiHaltedVpn = true
+            } else {
+                SagerNet.startService()
+            }
+        }
     }
 }

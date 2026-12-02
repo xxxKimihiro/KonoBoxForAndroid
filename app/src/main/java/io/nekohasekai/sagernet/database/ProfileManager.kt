@@ -102,12 +102,18 @@ object ProfileManager {
         if (DataStore.selectedProxy == profileId) {
             DataStore.selectedProxy = 0L
         }
+        if (DataStore.pinnedProxyId == profileId) {
+            DataStore.pinnedProxyId = 0L
+        }
     }
 
     suspend fun deleteProfile(groupId: Long, profileId: Long) {
         if (SagerDatabase.proxyDao.deleteById(profileId) == 0) return
         if (DataStore.selectedProxy == profileId) {
             DataStore.selectedProxy = 0L
+        }
+        if (DataStore.pinnedProxyId == profileId) {
+            DataStore.pinnedProxyId = 0L
         }
         iterator { onRemoved(groupId, profileId) }
         if (SagerDatabase.proxyDao.countByGroup(groupId) > 1) {

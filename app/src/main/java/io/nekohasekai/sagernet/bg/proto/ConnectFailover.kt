@@ -34,9 +34,10 @@ class ConnectFailover(
     fun start(service: BaseService.Interface) {
         stop()
         if (!DataStore.autoSwitchOnFail) return
+        if (DataStore.isNodePinned()) return
         job = scope.launch(Dispatchers.IO) {
             delay(2_000L)
-            if (!isActive || DataStore.wifiDirectActive) return@launch
+            if (!isActive || DataStore.wifiDirectActive || DataStore.isNodePinned()) return@launch
             try {
                 ensureWorkingNode(service)
             } catch (_: CancellationException) {

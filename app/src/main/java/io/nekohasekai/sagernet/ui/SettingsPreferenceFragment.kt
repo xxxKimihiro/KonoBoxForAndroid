@@ -19,6 +19,7 @@ import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.database.preference.EditTextPreferenceModifiers
 import io.nekohasekai.sagernet.ktx.*
 import io.nekohasekai.sagernet.utils.Theme
+import io.nekohasekai.sagernet.utils.TrustedWifiCoordinator
 import moe.matsuri.nb4a.ui.*
 
 class SettingsPreferenceFragment : PreferenceFragmentCompat() {
@@ -206,15 +207,26 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat() {
 
         val wifiDirectEnabled = findPreference<SwitchPreference>(Key.WIFI_DIRECT_ENABLED)!!
         val wifiDirectSsids = findPreference<EditTextPreference>(Key.WIFI_DIRECT_SSIDS)!!
+        val wifiTrustedAction = findPreference<SimpleMenuPreference>(Key.WIFI_TRUSTED_ACTION)!!
         wifiDirectSsids.setOnBindEditTextListener(EditTextPreferenceModifiers.Hosts)
         wifiDirectSsids.isEnabled = wifiDirectEnabled.isChecked
-        wifiDirectEnabled.setOnPreferenceChangeListener { _, newValue ->
-            val enabled = newValue as Boolean
-            wifiDirectSsids.isEnabled = enabled
-            if (enabled) ensureWifiSsidPermission()
-            forceReloadListener.onPreferenceChange(wifiDirectEnabled, newValue)
+        wifiTrustedAction.isEnabled = wifiDirectEnabled.isChecked
+        val syncWifiPrefs = Preference.OnPreferenceChangeListener { preference, newValue ->
+            if (preference === wifiDirectEnabled) {
+                val enabled = newValue as Boolean
+                wifiDirectSsids.isEnabled = enabled
+                wifiTrustedAction.isEnabled = enabled
+                if (enabled) ensureWifiSsidPermission()
+            }
+            listView.post { TrustedWifiCoordinator.syncWatcher(requireContext()) }
+            forceReloadListener.onPreferenceChange(preference, newValue)
         }
-        wifiDirectSsids.onPreferenceChangeListener = forceReloadListener
+        wifiDirectEnabled.onPreferenceChangeListener = syncWifiPrefs
+        wifiTrustedAction.onPreferenceChangeListener = syncWifiPrefs
+        wifiDirectSsids.onPreferenceChangeListener = syncWifiPrefs
+
+        findPreference<EditTextPreference>(Key.SUBSCRIPTION_UPDATE_TIMEOUT_SEC)!!
+            .setOnBindEditTextListener(EditTextPreferenceModifiers.Number)
 
         findPreference<SimpleMenuPreference>(Key.AUTO_OUTBOUND_MODE)!!.onPreferenceChangeListener =
             forceReloadListener

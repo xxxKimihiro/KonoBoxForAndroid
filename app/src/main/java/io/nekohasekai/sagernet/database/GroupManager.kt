@@ -98,6 +98,7 @@ object GroupManager {
     }
 
     suspend fun deleteGroup(groupId: Long) {
+        clearPinIfInGroups(listOf(groupId))
         SagerDatabase.groupDao.deleteById(groupId)
         SagerDatabase.proxyDao.deleteByGroup(groupId)
         iterator { groupRemoved(groupId) }
@@ -105,10 +106,20 @@ object GroupManager {
     }
 
     suspend fun deleteGroup(group: List<ProxyGroup>) {
+        clearPinIfInGroups(group.map { it.id })
         SagerDatabase.groupDao.deleteGroup(group)
         SagerDatabase.proxyDao.deleteByGroup(group.map { it.id }.toLongArray())
         for (proxyGroup in group) iterator { groupRemoved(proxyGroup.id) }
         SubscriptionUpdater.reconfigureUpdater()
+    }
+
+    private fun clearPinIfInGroups(groupIds: Collection<Long>) {
+        val pin = DataStore.pinnedProxyId
+        if (pin <= 0L) return
+        val entity = SagerDatabase.proxyDao.getById(pin)
+        if (entity == null || entity.groupId in groupIds) {
+            DataStore.pinnedProxyId = 0L
+        }
     }
 
 }

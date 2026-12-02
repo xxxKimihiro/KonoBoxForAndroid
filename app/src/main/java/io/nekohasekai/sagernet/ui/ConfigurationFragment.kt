@@ -2,6 +2,7 @@ package io.nekohasekai.sagernet.ui
 
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.os.Bundle
 import android.os.SystemClock
@@ -1485,6 +1486,7 @@ class ConfigurationFragment @JvmOverloads constructor(
 
             val trafficText: TextView = view.findViewById(R.id.traffic_text)
             val selectedView: LinearLayout = view.findViewById(R.id.selected_view)
+            val pinButton: ImageView = view.findViewById(R.id.profile_pin)
             val editButton: ImageView = view.findViewById(R.id.edit)
             val shareLayout: LinearLayout = view.findViewById(R.id.share)
             val shareLayer: LinearLayout = view.findViewById(R.id.share_layer)
@@ -1509,6 +1511,11 @@ class ConfigurationFragment @JvmOverloads constructor(
                                 update = DataStore.selectedProxy != proxyEntity.id
                                 lastSelected = DataStore.selectedProxy
                                 DataStore.selectedProxy = proxyEntity.id
+                                if (DataStore.pinnedProxyId > 0L &&
+                                    DataStore.pinnedProxyId != proxyEntity.id
+                                ) {
+                                    DataStore.pinnedProxyId = 0L
+                                }
                                 onMainDispatcher {
                                     selectedView.visibility = View.VISIBLE
                                 }
@@ -1596,6 +1603,42 @@ class ConfigurationFragment @JvmOverloads constructor(
                     profileStatus.setOnClickListener(null)
                 }
 
+                val pinned = DataStore.isNodePinned(proxyEntity.id)
+                pinButton.contentDescription = getString(
+                    if (pinned) R.string.unpin_node else R.string.pin_node
+                )
+                pinButton.imageTintList = ColorStateList.valueOf(
+                    if (pinned) requireContext().getColour(R.color.material_green_500)
+                    else requireContext().getColorAttr(android.R.attr.textColorSecondary)
+                )
+                pinButton.rotation = if (pinned) 0f else 45f
+                pinButton.setOnClickListener {
+                    runOnDefaultDispatcher {
+                        val nowPinned: Boolean
+                        profileAccess.withLock {
+                            if (DataStore.isNodePinned(proxyEntity.id)) {
+                                DataStore.pinnedProxyId = 0L
+                                nowPinned = false
+                            } else {
+                                DataStore.pinnedProxyId = proxyEntity.id
+                                nowPinned = true
+                                if (DataStore.selectedProxy != proxyEntity.id) {
+                                    DataStore.selectedProxy = proxyEntity.id
+                                }
+                            }
+                        }
+                        onMainDispatcher {
+                            adapter?.notifyDataSetChanged()
+                            snackbar(
+                                if (nowPinned) R.string.node_pinned else R.string.unpin_node
+                            ).show()
+                        }
+                        if (DataStore.serviceState.canStop) {
+                            SagerNet.forceReloadService()
+                        }
+                    }
+                }
+
                 editButton.setOnClickListener {
                     it.context.startActivity(
                         proxyEntity.settingIntent(
@@ -1616,6 +1659,7 @@ class ConfigurationFragment @JvmOverloads constructor(
                         || proxyEntity.type == ProxyEntity.TYPE_AUTO_GROUP
                 shareLayout.isGone = selectOrChain
                 editButton.isGone = select
+                pinButton.isGone = selectOrChain
                 removeButton.isGone = select
 
                 proxyEntity.nekoBean?.apply {

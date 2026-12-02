@@ -19,6 +19,7 @@ import io.nekohasekai.sagernet.fmt.TAG_BYPASS
 import io.nekohasekai.sagernet.ktx.*
 import io.nekohasekai.sagernet.plugin.PluginManager
 import io.nekohasekai.sagernet.utils.DefaultNetworkListener
+import io.nekohasekai.sagernet.utils.TrustedWifiCoordinator
 import io.nekohasekai.sagernet.utils.WifiDirectHelper
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
@@ -48,14 +49,17 @@ class BaseService {
         var proxy: ProxyInstance? = null
         var notification: ServiceNotification? = null
         var wifiDirectApplyJob: Job? = null
+        val wifiWatchListener: () -> Unit = { service.maybeApplyWifiDirectMode() }
 
         val receiver = broadcastReceiver { ctx, intent ->
             when (intent.action) {
                 Intent.ACTION_SHUTDOWN -> service.persistStats()
                 Action.RELOAD -> service.reload()
                 Action.FORCE_RELOAD -> service.forceReload()
-                android.net.wifi.WifiManager.WIFI_STATE_CHANGED_ACTION ->
+                android.net.wifi.WifiManager.WIFI_STATE_CHANGED_ACTION -> {
                     service.maybeApplyWifiDirectMode()
+                    TrustedWifiCoordinator.apply()
+                }
                 // Action.SWITCH_WAKE_LOCK -> runOnDefaultDispatcher { service.switchWakeLock() }
                 PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED -> {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -234,7 +238,7 @@ class BaseService {
         fun killProcesses() {
             data.wifiDirectApplyJob?.cancel()
             data.wifiDirectApplyJob = null
-            WifiDirectHelper.stopWatch()
+            WifiDirectHelper.removeWatch(data.wifiWatchListener)
             data.proxy?.close()
             wakeLock?.apply {
                 release()
@@ -308,12 +312,32 @@ class BaseService {
                 maybeApplyWifiDirectMode()
             }
             if (DataStore.wifiDirectEnabled) {
-                WifiDirectHelper.startWatch { maybeApplyWifiDirectMode() }
+                if (TrustedWifiCoordinator.isStopVpnMode()) {
+                    TrustedWifiCoordinator.syncWatcher()
+                    if (TrustedWifiCoordinator.shouldSuppressStart()) {
+                        DataStore.trustedWifiHaltedVpn = true
+                        DataStore.wifiDirectActive = false
+                        stopRunner(false)
+                        return
+                    }
+                } else {
+                    WifiDirectHelper.startWatch(data.wifiWatchListener)
+                }
             }
         }
 
         fun maybeApplyWifiDirectMode() {
             if (!DataStore.wifiDirectEnabled) return
+            if (TrustedWifiCoordinator.isStopVpnMode()) {
+                if (TrustedWifiCoordinator.shouldSuppressStart() &&
+                    (data.state == State.Connected || data.state == State.Connecting)
+                ) {
+                    DataStore.trustedWifiHaltedVpn = true
+                    DataStore.wifiDirectActive = false
+                    stopRunner(false)
+                }
+                return
+            }
             if (data.state != State.Connected && data.state != State.Connecting) return
             data.wifiDirectApplyJob?.cancel()
             data.wifiDirectApplyJob = runOnMainDispatcher {

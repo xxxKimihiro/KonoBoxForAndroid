@@ -3,6 +3,7 @@ package io.nekohasekai.sagernet.database
 import android.os.Binder
 import androidx.preference.PreferenceDataStore
 import io.nekohasekai.sagernet.AutoOutboundMode
+import io.nekohasekai.sagernet.WifiTrustedAction
 import io.nekohasekai.sagernet.CONNECTION_TEST_URL
 import io.nekohasekai.sagernet.GroupType
 import io.nekohasekai.sagernet.IPv6Mode
@@ -94,13 +95,21 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     var wakeResetConnections by configurationStore.boolean(Key.WAKE_RESET_CONNECTIONS)
     var updateSubscriptionsOnStart by configurationStore.boolean(Key.UPDATE_SUBSCRIPTIONS_ON_START) { true }
     var subscriptionUpdateDirectFallback by configurationStore.boolean(Key.SUBSCRIPTION_UPDATE_DIRECT_FALLBACK) { true }
+    var subscriptionUpdateForceNotVpnOnStart by configurationStore.boolean(Key.SUBSCRIPTION_UPDATE_FORCE_NOT_VPN_ON_START) { true }
+    var subscriptionUpdateTimeoutSec by configurationStore.stringToInt(Key.SUBSCRIPTION_UPDATE_TIMEOUT_SEC) { 8 }
 
-    // Trusted Wi‑Fi whitelist → Direct while VPN stays up
+    // Trusted Wi-Fi whitelist
     var wifiDirectEnabled by configurationStore.boolean(Key.WIFI_DIRECT_ENABLED) { false }
     var wifiDirectSsids by configurationStore.string(Key.WIFI_DIRECT_SSIDS) { "" }
-    /** Runtime flag: currently applying Direct because of trusted Wi‑Fi. Not persisted. */
+    var wifiTrustedAction by configurationStore.stringToInt(Key.WIFI_TRUSTED_ACTION) { WifiTrustedAction.DIRECT }
+    var trustedWifiHaltedVpn by configurationStore.boolean(Key.TRUSTED_WIFI_HALTED_VPN) { false }
+    var pinnedProxyId by configurationStore.long(Key.PINNED_PROXY_ID) { 0L }
+    /** Runtime flag: currently applying Direct because of trusted Wi-Fi. Not persisted. */
     @Volatile
     var wifiDirectActive: Boolean = false
+
+    fun isNodePinned(): Boolean = pinnedProxyId > 0L
+    fun isNodePinned(id: Long): Boolean = id > 0L && pinnedProxyId == id
 
     //
 
