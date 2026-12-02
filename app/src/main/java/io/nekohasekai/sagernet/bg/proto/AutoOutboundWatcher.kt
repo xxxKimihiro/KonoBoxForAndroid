@@ -48,7 +48,7 @@ class AutoOutboundWatcher(
 
     private fun checkOnce(service: BaseService.Interface) {
         val box = service.data.proxy?.box ?: return
-        if (DataStore.wifiDirectActive) return
+        if (DataStore.wifiDirectActive || DataStore.isNodePinned()) return
         val url = DataStore.connectionTestURL
         for (group in groups) {
             if (group.memberTags.isEmpty()) continue

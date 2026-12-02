@@ -2,9 +2,14 @@ package io.nekohasekai.sagernet.ui
 
 import android.content.Intent
 import android.os.Bundle
+import android.text.InputType
+import android.view.Gravity
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.FrameLayout
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.widget.Toolbar
 import androidx.core.view.ViewCompat
 import androidx.recyclerview.widget.ItemTouchHelper
@@ -17,6 +22,7 @@ import io.nekohasekai.sagernet.database.RuleEntity
 import io.nekohasekai.sagernet.database.SagerDatabase
 import io.nekohasekai.sagernet.databinding.LayoutEmptyRouteBinding
 import io.nekohasekai.sagernet.databinding.LayoutRouteItemBinding
+import io.nekohasekai.sagernet.group.ClashRouteImporter
 import io.nekohasekai.sagernet.ktx.*
 import io.nekohasekai.sagernet.widget.ListListener
 import io.nekohasekai.sagernet.widget.UndoSnackbarManager
@@ -27,6 +33,24 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
     lateinit var ruleListView: RecyclerView
     lateinit var ruleAdapter: RuleAdapter
     lateinit var undoManager: UndoSnackbarManager<RuleEntity>
+
+    private val importFile = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        runOnDefaultDispatcher {
+            val text = try {
+                requireActivity().contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+            } catch (e: Exception) {
+                null
+            }
+            onMainDispatcher {
+                if (text.isNullOrBlank()) {
+                    snackbar(R.string.route_import_empty).show()
+                } else {
+                    confirmImport(text)
+                }
+            }
+        }
+    }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
@@ -105,6 +129,9 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
             R.id.action_new_route -> {
                 startActivity(Intent(context, RouteSettingsActivity::class.java))
             }
+            R.id.action_import_route -> {
+                showImportDialog()
+            }
             R.id.action_reset_route -> {
                 MaterialAlertDialogBuilder(activity).setTitle(R.string.confirm)
                     .setMessage(R.string.clear_profiles_message)
@@ -123,6 +150,83 @@ class RouteFragment : ToolbarFragment(R.layout.layout_route), Toolbar.OnMenuItem
             }
         }
         return true
+    }
+
+    private fun showImportDialog() {
+        val input = EditText(activity).apply {
+            hint = getString(R.string.route_import_hint)
+            minLines = 8
+            gravity = Gravity.TOP or Gravity.START
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        }
+        val pad = dp2px(16)
+        val container = FrameLayout(activity).apply {
+            setPadding(pad, pad, pad, 0)
+            addView(
+                input,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ),
+            )
+        }
+        MaterialAlertDialogBuilder(activity)
+            .setTitle(R.string.route_import)
+            .setView(container)
+            .setNeutralButton(R.string.route_import_file) { _, _ ->
+                importFile.launch("*/*")
+            }
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                confirmImport(input.text.toString())
+            }
+            .setNegativeButton(R.string.no, null)
+            .show()
+    }
+
+    private fun confirmImport(text: String) {
+        runOnDefaultDispatcher {
+            val result = try {
+                ClashRouteImporter.import(text)
+            } catch (e: Exception) {
+                onMainDispatcher { snackbar(e.readableMessage).show() }
+                return@runOnDefaultDispatcher
+            }
+            onMainDispatcher {
+                if (result.rules.isEmpty()) {
+                    snackbar(R.string.route_import_empty).show()
+                    return@onMainDispatcher
+                }
+                val mapped = if (result.unmappedOutbounds.isEmpty()) {
+                    getString(R.string.route_import_confirm_all_mapped, result.rules.size)
+                } else {
+                    getString(
+                        R.string.route_import_confirm,
+                        result.rules.size,
+                        result.unmappedOutbounds.joinToString(),
+                    )
+                }
+                val skipped = if (result.skipped.isEmpty()) {
+                    ""
+                } else {
+                    "\n" + getString(R.string.route_import_skipped, result.skipped.size)
+                }
+                MaterialAlertDialogBuilder(activity)
+                    .setTitle(R.string.route_import)
+                    .setMessage(mapped + skipped)
+                    .setPositiveButton(R.string.yes) { _, _ ->
+                        runOnDefaultDispatcher {
+                            result.rules.forEach { ProfileManager.createRule(it) }
+                            ruleAdapter.reload()
+                            onMainDispatcher {
+                                snackbar(getString(R.string.route_import_done, result.rules.size)).show()
+                                needReload()
+                            }
+                        }
+                    }
+                    .setNegativeButton(R.string.no, null)
+                    .show()
+            }
+        }
     }
 
     inner class RuleAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>(), ProfileManager.RuleListener, UndoSnackbarManager.Interface<RuleEntity> {

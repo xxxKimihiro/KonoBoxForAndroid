@@ -530,4 +530,26 @@
     <string name="wifi_direct_ssids">可信 SSID</string>
     <string name="wifi_direct_ssids_sum">每行一个 SSID（也可用逗号分隔），精确匹配。读取 SSID 可能需要定位或附近的设备权限。</string>
     <string name="wifi_direct_need_permission">需要权限才能读取 Wi‑Fi SSID，请授予定位或附近的 Wi‑Fi 权限。</string>
+    <string name="wifi_trusted_action">在可信 Wi-Fi 下</string>
+    <string name="wifi_trusted_action_sum">选择是保持 VPN 并把流量改为直连，还是直接停掉 VPN，离开该网络后再恢复。</string>
+    <string name="wifi_trusted_action_direct">保持 VPN，全部流量直连</string>
+    <string name="wifi_trusted_action_stop">直接停掉 VPN</string>
+    <string name="wifi_trusted_watch_title">可信 Wi-Fi</string>
+    <string name="wifi_trusted_watch_paused">已在当前网络暂停 VPN，离开后会自动恢复。</string>
+    <string name="wifi_trusted_watch_idle">正在监视可信网络。连上后会自动暂停 VPN。</string>
+    <string name="pin_node">锁定节点</string>
+    <string name="unpin_node">取消锁定</string>
+    <string name="node_pinned">已锁定。测速和自动切换不会改走其他节点。</string>
+    <string name="route_import">导入规则</string>
+    <string name="route_import_hint">粘贴 Clash 规则（YAML 或一行一条）或 sing-box 的 route JSON。具名出站会匹配到同名节点或自动出站组，否则走当前代理。</string>
+    <string name="route_import_file">选择文件</string>
+    <string name="route_import_empty">这段内容里没有识别到可用规则。</string>
+    <string name="route_import_confirm">将导入 %1$d 条规则。未识别的出站（将使用当前代理）：%2$s</string>
+    <string name="route_import_confirm_all_mapped">将导入 %1$d 条规则。</string>
+    <string name="route_import_skipped">另有 %1$d 条规则因尚未支持已跳过。</string>
+    <string name="route_import_done">已导入 %1$d 条路由规则。</string>
+    <string name="subscription_update_force_not_vpn">启动时先走底层网络更新</string>
+    <string name="subscription_update_force_not_vpn_sum">打开应用时优先用物理网络（绕过 VPN）拉取订阅，避免第一次先连上坏节点后更新卡住。</string>
+    <string name="subscription_update_timeout">订阅更新超时（秒）</string>
+    <string name="subscription_update_timeout_sum">代理路径拉取超过该秒数仍未返回时放弃，并在开启直连重试时改走底层网络。默认 8 秒。</string>
 </resources>

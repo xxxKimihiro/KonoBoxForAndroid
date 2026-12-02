@@ -541,4 +541,10 @@
         <item>@string/sniff_override</item>
     </string-array>
 
+
+
+    <string-array name="wifi_trusted_action_entry">
+        <item>@string/wifi_trusted_action_direct</item>
+        <item>@string/wifi_trusted_action_stop</item>
+    </string-array>
 </resources>

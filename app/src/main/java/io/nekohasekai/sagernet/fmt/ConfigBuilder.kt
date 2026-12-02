@@ -97,8 +97,9 @@ fun buildConfig(
     val selectorNames = ArrayList<String>()
     val orderFallbackGroups = ArrayList<OrderFallbackGroup>()
     val group = SagerDatabase.groupDao.getById(proxy.groupId)
+    val nodePinned = !forTest && !forExport && DataStore.isNodePinned()
     val autoOutboundMode =
-        if (forTest || forExport) AutoOutboundMode.OFF else DataStore.autoOutboundMode
+        if (forTest || forExport || nodePinned) AutoOutboundMode.OFF else DataStore.autoOutboundMode
 
     fun ProxyEntity.resolveChainInternal(): MutableList<ProxyEntity> {
         val bean = requireBean()
@@ -148,7 +149,8 @@ fun buildConfig(
         }.toHashSet().toList()).associateBy { it.id }
     // autoSwitchOnFail：把当前分组成员都放进 selector，连接失败时可热切换而不必整表重建
     val buildSelector =
-        !forTest && group != null && !forExport && autoOutboundMode == AutoOutboundMode.OFF &&
+        !forTest && group != null && !forExport && !nodePinned &&
+            autoOutboundMode == AutoOutboundMode.OFF &&
             (group.isSelector || DataStore.autoSwitchOnFail)
     val userDNSRuleList = mutableListOf<DNSRule_DefaultOptions>()
     val domainListDNSDirectForce = mutableListOf<String>()
@@ -161,7 +163,8 @@ fun buildConfig(
         .mapNotNull { dns -> dns.trim().takeIf { it.isNotBlank() && !it.startsWith("#") } }
     val enableDnsRouting = DataStore.enableDnsRouting
     // Feature enabled → build hot-switch-friendly config (selector can pick bypass).
-    val wifiDirectFeature = !forTest && !forExport && DataStore.wifiDirectEnabled
+    val wifiDirectFeature = !forTest && !forExport && DataStore.wifiDirectEnabled &&
+        DataStore.wifiTrustedAction == WifiTrustedAction.DIRECT
     val wifiDirect = !forTest && WifiDirectHelper.shouldUseDirect()
     if (!forTest) DataStore.wifiDirectActive = wifiDirect
     // FakeDNS + Direct is unsafe; keep it off whenever Trusted Wi‑Fi hot-switch is built in.

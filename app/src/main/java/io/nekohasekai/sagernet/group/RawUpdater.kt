@@ -101,6 +101,10 @@ object RawUpdater : GroupUpdater() {
         val selectedOldEntity = exists.find { it.id == selectedProxyId }
         val selectedOldName = selectedOldEntity?.displayName()
         val selectedOldOrder = selectedOldEntity?.userOrder
+        val pinnedProxyId = DataStore.pinnedProxyId
+        val pinnedOldEntity = exists.find { it.id == pinnedProxyId }
+        val pinnedOldName = pinnedOldEntity?.displayName()
+        val pinnedOldOrder = pinnedOldEntity?.userOrder
 
         val duplicate = ArrayList<String>()
         if (subscription.deduplication) {
@@ -223,6 +227,9 @@ object RawUpdater : GroupUpdater() {
                     if (DataStore.currentProfile == selectedProxyId) {
                         DataStore.currentProfile = newSelected.id
                     }
+                    if (pinnedProxyId == selectedProxyId) {
+                        DataStore.pinnedProxyId = newSelected.id
+                    }
                 }
                 val runningThisNode = DataStore.serviceState.started &&
                     DataStore.currentProfile == newSelected.id
@@ -231,6 +238,20 @@ object RawUpdater : GroupUpdater() {
                     Logs.d("Subscription updated, switching running node to: ${newSelected.displayName()}")
                     SagerNet.reloadService()
                 }
+            }
+        }
+
+        if (pinnedOldEntity != null && DataStore.pinnedProxyId == pinnedProxyId) {
+            val newProxies = SagerDatabase.proxyDao.getByGroup(proxyGroup.id)
+                .sortedBy { it.userOrder }
+            var newPinned = newProxies.find { it.displayName() == pinnedOldName }
+            if (newPinned == null && pinnedOldOrder != null) {
+                newPinned = newProxies.getOrNull((pinnedOldOrder - 1).toInt())
+            }
+            if (newPinned != null) {
+                DataStore.pinnedProxyId = newPinned.id
+            } else {
+                DataStore.pinnedProxyId = 0L
             }
         }
 

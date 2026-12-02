@@ -12,6 +12,7 @@ import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.database.SagerDatabase
 import io.nekohasekai.sagernet.group.GroupUpdater
+import io.nekohasekai.sagernet.group.SubscriptionHttp
 import io.nekohasekai.sagernet.ktx.Logs
 import io.nekohasekai.sagernet.ktx.app
 import io.nekohasekai.sagernet.ktx.runOnDefaultDispatcher
@@ -34,9 +35,15 @@ object SubscriptionUpdater {
                 subscriptions =
                     subscriptions.filter { !it.subscription!!.updateWhenConnectedOnly }
             }
-            for (profile in subscriptions) {
-                Logs.d("startup: updating " + profile.displayName())
-                GroupUpdater.executeUpdate(profile, false)
+            val forceDirect = DataStore.subscriptionUpdateForceNotVpnOnStart
+            if (forceDirect) SubscriptionHttp.preferUnderlyingNetwork = true
+            try {
+                for (profile in subscriptions) {
+                    Logs.d("startup: updating " + profile.displayName())
+                    GroupUpdater.executeUpdate(profile, false)
+                }
+            } finally {
+                if (forceDirect) SubscriptionHttp.preferUnderlyingNetwork = false
             }
         }
     }

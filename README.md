@@ -27,22 +27,28 @@ Prefer the `arm64-v8a` APK on modern phones.
 * 应用更名为 **KonoBox**（`moe.konobox`）
 * **Tailscale**：以 endpoint 接入；控制面/数据面先经当前选中的订阅节点，再进入 tailnet
 * **自动出站**：全局「顺序 fallback / 延迟 urltest」（探测复用连接测试 URL）；可自建「自动出站组」子集，支持选中连接或作为路由出站
-* **可信 Wi‑Fi 直连**：白名单 SSID 下保持 VPN，但流量全部走 Direct；离开后自动恢复所选代理
+* **可信 Wi‑Fi**：白名单 SSID 下可选「保持 VPN 并全部直连」，或「直接停掉 VPN」，离开后再恢复
+* **节点锁定**：配置卡片右上角钉子可锁定当前节点，测速和自动切换不会改走其他节点；订阅更新按名称跟随锁定
+* **自定义路由**：路由页可导入 Clash 规则（YAML / 一行一条）或 sing-box 的 route JSON，按出站名映射到节点或自动出站组
 * **订阅体验**：
   * 更新后尽量按节点名跟随已选节点，必要时自动重连
   * 更新结果用 Toast 提示（不再弹 Diff 对话框）
   * 可选「启动时更新订阅」（默认开启）
-  * 代理路径拉取失败时，默认走底层网络直连重试（绕过 VPN），避免坏节点导致无法更新
+  * 可选「启动时先走底层网络更新」（默认开启），避免第一次先连上坏节点后卡住
+  * 订阅拉取可设置超时秒数（默认 8 秒）；代理路径失败或超时后，默认可走底层网络直连重试
 
 * Rebranded as **KonoBox** (`moe.konobox`)
 * **Tailscale** endpoint: control/data plane goes through the selected subscription node first, then into the tailnet
 * **Auto outbound**: global ordered fallback / latency urltest (probes reuse Connection Test URL); custom Auto Outbound Groups usable as the selected profile or a route outbound
-* **Trusted Wi‑Fi Direct**: on whitelisted SSIDs keep VPN up but route all traffic Direct; restore the selected proxy when leaving
+* **Trusted Wi‑Fi**: on a whitelisted SSID, either keep the VPN up and send all traffic Direct, or stop the VPN entirely and restore it when leaving
+* **Pinned node**: pin icon on the profile card locks that node so speed tests and auto switch will not move off it; subscription updates follow the pin by name
+* **Custom routing**: the Route page can import Clash rules (YAML or one rule per line) or sing-box route JSON, mapping named outbounds to a node or Auto Outbound Group
 * **Subscriptions**:
   * Prefer following the selected node by name across updates, with reconnect when needed
   * Update results use Toast (no Diff dialog)
   * Optional “Update subscriptions on start” (default on)
-  * When proxy-path fetch fails, retry on the underlying network by default (bypass VPN) so a dead node cannot block updates
+  * Optional “Update on the underlying network at start” (default on), so a first connect on a bad node cannot stall the fetch
+  * Configurable fetch timeout (default 8 seconds); when the proxy path fails or times out, retry on the underlying network by default
 
 ## 支持的代理协议 / Supported Proxy Protocols
 
@@ -87,17 +93,43 @@ Only outbounds / nodes are parsed; routing rules and similar metadata are ignore
 2. Select a working subscription node, then connect the VPN
 3. Control server / Hostname / Exit node / Accept subnet routes can usually stay empty / default
 
-## 可信 Wi‑Fi 直连 / Trusted Wi‑Fi Direct
+## 可信 Wi‑Fi / Trusted Wi‑Fi
 
-1. 设置 → **可信 Wi‑Fi** → 打开「可信 Wi‑Fi 下直连」
+1. 设置 → **可信 Wi‑Fi** → 打开开关
 2. 在「可信 SSID」中填入家里/公司等 Wi‑Fi 名称（每行一个，精确匹配）
 3. 按提示授予定位 / 附近的 Wi‑Fi 权限（否则可能读不到 SSID）
-4. VPN 可保持开启：连上白名单 Wi‑Fi 后通知栏标题会带 `· Direct`，流量走直连；离开后自动恢复代理节点
+4. 在「在可信 Wi‑Fi 下」中选择行为：
+   * **保持 VPN，全部流量直连**：连上后通知栏标题带 `· Direct`，离开后恢复所选代理
+   * **直接停掉 VPN**：连上后停止 VPN，离开后再自动恢复（需要一条低优先级前台通知来监听网络变化）
 
-1. Settings → **Trusted Wi‑Fi** → enable “Direct on trusted Wi‑Fi”
+1. Settings → **Trusted Wi‑Fi** → enable the switch
 2. Add home/office SSIDs under “Trusted SSIDs” (one per line, exact match)
 3. Grant location / nearby Wi‑Fi permission when prompted (otherwise SSID may be unreadable)
-4. Leave VPN on: on a whitelisted SSID the notification title shows `· Direct` and traffic goes Direct; leaving restores the selected proxy
+4. Under “On trusted Wi‑Fi” choose the action:
+   * **Keep VPN, send all traffic Direct**: the notification title shows `· Direct`; leaving restores the selected proxy
+   * **Stop the VPN**: the VPN is torn down on that SSID and restarted when you leave (a low-priority foreground notification keeps the watcher alive)
+
+## 锁定节点 / Pin a node
+
+1. 在配置卡片右上角点钉子图标即可锁定该节点；再点一次取消
+2. 锁定期间，延迟测速、自动出站和失败切换都不会改走其他节点
+3. 手动点选另一张卡片会解除锁定；订阅更新会按节点名跟随锁定
+
+1. Tap the pin icon at the top-right of a profile card to lock that node; tap again to unpin
+2. While pinned, latency tests, auto outbound, and connect failover will not move off that node
+3. Selecting another card clears the pin; subscription updates follow the pinned node by name
+
+## 导入路由规则 / Import route rules
+
+1. 路由页菜单 → **导入规则**
+2. 粘贴或选择文件：Clash `rules`（YAML 或一行一条，如 `DOMAIN-SUFFIX,google.com,DIRECT`），或 sing-box 的 `route` / `route.rules` JSON
+3. 具名出站会匹配同名节点或自动出站组；`DIRECT` / `REJECT` / `PROXY` 分别映射为直连、屏蔽、当前代理；未能匹配的出站会走当前代理
+4. 应用不会预置一套默认规则，导入内容完全由你决定
+
+1. Route page menu → **Import rules**
+2. Paste or pick a file: Clash `rules` (YAML or one rule per line, e.g. `DOMAIN-SUFFIX,google.com,DIRECT`), or sing-box `route` / `route.rules` JSON
+3. Named outbounds map to a node or Auto Outbound Group with the same display name; `DIRECT` / `REJECT` / `PROXY` map to direct, block, and the current proxy; unmatched names use the current proxy
+4. The app does not seed default rules; what you import is what you get
 
 ## 自动出站 / Auto Outbound
 

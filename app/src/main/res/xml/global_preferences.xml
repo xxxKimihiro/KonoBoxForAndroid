@@ -213,6 +213,15 @@
             app:key="wifiDirectEnabled"
             app:summary="@string/wifi_direct_enable_sum"
             app:title="@string/wifi_direct_enable" />
+        <moe.matsuri.nb4a.ui.SimpleMenuPreference
+            app:defaultValue="0"
+            app:entries="@array/wifi_trusted_action_entry"
+            app:entryValues="@array/int_array_2"
+            app:icon="@drawable/ic_baseline_home_24"
+            app:key="wifiTrustedAction"
+            app:summary="@string/wifi_trusted_action_sum"
+            app:title="@string/wifi_trusted_action"
+            app:useSimpleSummaryProvider="true" />
         <EditTextPreference
             app:icon="@drawable/ic_hardware_router"
             app:key="wifiDirectSsids"
@@ -257,6 +266,18 @@
             app:key="subscriptionUpdateDirectFallback"
             app:summary="@string/subscription_update_direct_fallback_sum"
             app:title="@string/subscription_update_direct_fallback" />
+        <SwitchPreference
+            app:defaultValue="true"
+            app:icon="@drawable/ic_baseline_airplanemode_active_24"
+            app:key="subscriptionUpdateForceNotVpnOnStart"
+            app:summary="@string/subscription_update_force_not_vpn_sum"
+            app:title="@string/subscription_update_force_not_vpn" />
+        <EditTextPreference
+            app:defaultValue="8"
+            app:icon="@drawable/ic_baseline_update_24"
+            app:key="subscriptionUpdateTimeoutSec"
+            app:summary="@string/subscription_update_timeout_sum"
+            app:title="@string/subscription_update_timeout" />
         <SwitchPreference
             app:icon="@drawable/baseline_construction_24"
             app:key="enableClashAPI"

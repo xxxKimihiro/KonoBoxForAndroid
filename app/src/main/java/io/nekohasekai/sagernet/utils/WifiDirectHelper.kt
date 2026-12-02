@@ -40,7 +40,7 @@ object WifiDirectHelper {
     @Volatile
     private var watchReady = false
     private var watchCallback: ConnectivityManager.NetworkCallback? = null
-    private var watchListener: (() -> Unit)? = null
+    private val watchListeners = ConcurrentHashMap.newKeySet<() -> Unit>()
 
     fun normalizeSsid(raw: String?): String? {
         if (raw.isNullOrBlank()) return null
@@ -112,8 +112,8 @@ object WifiDirectHelper {
     }
 
     fun startWatch(listener: () -> Unit) {
-        stopWatch()
-        watchListener = listener
+        watchListeners.add(listener)
+        if (watchCallback != null) return
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
                 SagerNet.connectivity.getNetworkCapabilities(network)?.let {
@@ -151,8 +151,13 @@ object WifiDirectHelper {
         } catch (e: Exception) {
             Logs.w(e)
             watchCallback = null
-            watchListener = null
+            watchListeners.clear()
         }
+    }
+
+    fun removeWatch(listener: () -> Unit) {
+        watchListeners.remove(listener)
+        if (watchListeners.isEmpty()) stopWatch()
     }
 
     fun stopWatch() {
@@ -163,14 +168,14 @@ object WifiDirectHelper {
             }
         }
         watchCallback = null
-        watchListener = null
+        watchListeners.clear()
         watchReady = false
         watched.clear()
     }
 
     private fun markReadyAndNotify() {
         watchReady = true
-        watchListener?.invoke()
+        watchListeners.forEach { it.invoke() }
     }
 
     private fun hasWatchedWifi(): Boolean {

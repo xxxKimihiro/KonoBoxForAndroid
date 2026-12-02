@@ -25,6 +25,7 @@ import io.nekohasekai.sagernet.ktx.isPreview
 import io.nekohasekai.sagernet.ktx.runOnDefaultDispatcher
 import io.nekohasekai.sagernet.ui.MainActivity
 import io.nekohasekai.sagernet.utils.*
+import io.nekohasekai.sagernet.utils.TrustedWifiCoordinator
 import kotlinx.coroutines.DEBUG_PROPERTY_NAME
 import kotlinx.coroutines.DEBUG_PROPERTY_VALUE_ON
 import libcore.Libcore
@@ -85,6 +86,7 @@ class SagerNet : Application(),
                 DefaultNetworkListener.start(this) {
                     underlyingNetwork = it
                 }
+                TrustedWifiCoordinator.syncWatcher(this@SagerNet)
 
                 updateNotificationChannels()
             }
