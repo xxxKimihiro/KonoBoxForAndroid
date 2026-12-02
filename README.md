@@ -150,7 +150,7 @@ Only outbounds / nodes are parsed; routing rules and similar metadata are ignore
 Core:
 
 - [SagerNet/sing-box](https://github.com/SagerNet/sing-box)
-- [MatsuriDayo/sing-box](https://github.com/MatsuriDayo/sing-box) / [MatsuriDayo/libneko](https://github.com/MatsuriDayo/libneko)
+- [MatsuriDayo/sing-box](https://github.com/MatsuriDayo/sing-box) / [MatsuriDayo/libneko](https://github.com/MatsuriDayo/libneko) / [MatsuriDayo/gomobile](https://github.com/MatsuriDayo/gomobile)（源码在本仓库 `packages/` 下，保留上游 git 历史）
 
 Android GUI:
 
