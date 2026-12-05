@@ -27,3 +27,21 @@ func TestDNSRuleActionRespondRejectsUnknownFields(t *testing.T) {
 	err := json.UnmarshalContext(context.Background(), []byte(`{"action":"respond","disable_cache":true}`), &action)
 	require.ErrorContains(t, err, "unknown field")
 }
+
+func TestDNSRuleActionPredefinedRejectsDisableCache(t *testing.T) {
+	t.Parallel()
+
+	var action DNSRuleAction
+	err := json.UnmarshalContext(context.Background(), []byte(`{"action":"predefined","rcode":"NOERROR","disable_cache":true}`), &action)
+	require.ErrorContains(t, err, "unknown field")
+}
+
+func TestDNSRuleActionRouteAcceptsDisableCache(t *testing.T) {
+	t.Parallel()
+
+	var action DNSRuleAction
+	err := json.UnmarshalContext(context.Background(), []byte(`{"server":"dns-fake","disable_cache":true}`), &action)
+	require.NoError(t, err)
+	require.Equal(t, C.RuleActionTypeRoute, action.Action)
+	require.True(t, action.RouteOptions.DisableCache)
+}

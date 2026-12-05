@@ -722,10 +722,12 @@ fun buildConfig(
 
                     -2L -> {
                         // rcode://success servers were removed in sing-box 1.14.
+                        // disable_cache is valid on dns route/evaluate/route-options
+                        // actions and top-level dns, but NOT on action=predefined
+                        // (DNSRouteActionPredefined only allows rcode/answer/ns/extra).
                         userDNSRuleList += makeDnsRuleObj().apply {
                             action = "predefined"
                             rcode = "NOERROR"
-                            disable_cache = true
                         }
                     }
                 }
@@ -992,6 +994,7 @@ fun buildConfig(
                 dns.rules.add(DNSRule_DefaultOptions().apply {
                     inbound = listOf("tun-in")
                     server = "dns-fake"
+                    // Valid here: default DNS action is route, which accepts disable_cache.
                     disable_cache = true
                     applyDnsStrategy("ipv4_only")
                 })
