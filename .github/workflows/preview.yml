@@ -69,7 +69,7 @@ jobs:
           workspaces: easytier-jni
       - name: Install cargo-ndk
         if: steps.cache.outputs.cache-hit != 'true'
-        uses: taiki-e/install-action@cargo-ndk
+        run: cargo install cargo-ndk --locked
       - name: Build EasyTier JNI
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
