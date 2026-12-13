@@ -1,6 +1,7 @@
 package io.nekohasekai.sagernet.bg
 
 import android.os.Build
+import android.util.Log
 import com.easytier.jni.EasyTierJNI
 import com.easytier.jni.SocketProtector
 import io.nekohasekai.sagernet.database.DataStore
@@ -85,8 +86,14 @@ object EasyTierManager {
                 throw IllegalStateException(err)
             }
             running = true
-            Logs.i("EasyTier started (instance=$INSTANCE_NAME, socks5=0.0.0.0:$port)")
+            val routes = routeCidrs()
+            val msg = "EasyTier started (instance=$INSTANCE_NAME, socks5=0.0.0.0:$port, " +
+                "routes=$routes, bypassLan=${DataStore.bypassLan}, " +
+                "proxyApps=${DataStore.proxyApps}, bypass=${DataStore.bypass})"
+            Logs.i(msg)
+            Log.i("EasyTierManager", msg)
         } catch (t: Throwable) {
+            Log.e("EasyTierManager", "EasyTier failed to start", t)
             runCatching { EasyTierJNI.stopAllInstances() }
             runCatching { EasyTierJNI.setSocketProtector(null) }
             running = false
@@ -167,7 +174,7 @@ object EasyTierManager {
      * loopback socks5_proxy port, and `no_tun = true` so it shares KonoBox's TUN.
      */
     internal fun normalizeCustomToml(raw: String, socksPort: Int): String {
-        val cleaned = raw.removePrefix("\uFEFF")
+        val cleaned = deduplicateDualStackListeners(raw.removePrefix("\uFEFF"))
         val lines = cleaned.lines()
         val filtered = ArrayList<String>(lines.size + 4)
         val tableHeaderRegex = Regex("""^\s*\[.+]\s*(#.*)?$""")
@@ -379,6 +386,75 @@ object EasyTierManager {
         }
         val maskedAddr = InetAddress.getByAddress(bytes).hostAddress ?: return null
         return "$maskedAddr/$prefix"
+    }
+
+    /**
+     * On Android/Linux, listing both `<scheme>://0.0.0.0:<port>` and `<scheme>://[::]:<port>`
+     * in `listeners` causes the IPv6 wildcard bind to fail with EADDRINUSE (os error 98) and
+     * retry every 100ms. Drop the conflicting `[::]:<port>` duplicate when `0.0.0.0:<port>`
+     * is already present for the same scheme and port.
+     */
+    private fun findListenersArraySpan(header: String): Pair<Int, Int>? {
+        val startMatch = Regex("""(?m)^\s*listeners\s*=\s*\[""").find(header) ?: return null
+        val openBracketIdx = startMatch.range.last
+        var inDouble = false
+        var inSingle = false
+        var escaped = false
+        var inComment = false
+        var i = openBracketIdx + 1
+        while (i < header.length) {
+            val c = header[i]
+            when {
+                inComment -> if (c == '\n') inComment = false
+                inDouble -> {
+                    if (escaped) escaped = false
+                    else if (c == '\\') escaped = true
+                    else if (c == '"') inDouble = false
+                }
+                inSingle -> if (c == '\'') inSingle = false
+                c == '#' -> inComment = true
+                c == '"' -> inDouble = true
+                c == '\'' -> inSingle = true
+                c == ']' -> return openBracketIdx to i
+            }
+            i++
+        }
+        return null
+    }
+
+    private fun deduplicateDualStackListeners(toml: String): String {
+        val normalized = toml.replace("\r\n", "\n")
+        val header = topLevelSection(normalized)
+        if (header.isBlank()) return toml
+        val (openIdx, closeIdx) = findListenersArraySpan(header) ?: return toml
+        val body = header.substring(openIdx + 1, closeIdx)
+            .lines()
+            .joinToString("\n") { it.substringBefore('#') }
+        val items = Regex("""["']([^"']+)["']""")
+            .findAll(body)
+            .map { it.groupValues[1].trim() }
+            .filter { it.isNotEmpty() }
+            .toList()
+        if (items.size < 2) return toml
+
+        val wildcardRegex = Regex("""^([a-zA-Z0-9+.-]+)://(0\.0\.0\.0|\[::]):(\d+)$""")
+        val v4Wildcards = HashSet<Pair<String, String>>()
+        for (item in items) {
+            val m = wildcardRegex.matchEntire(item) ?: continue
+            if (m.groupValues[2] == "0.0.0.0") {
+                v4Wildcards.add(m.groupValues[1].lowercase() to m.groupValues[3])
+            }
+        }
+        if (v4Wildcards.isEmpty()) return toml
+
+        val deduped = items.filter { item ->
+            val m = wildcardRegex.matchEntire(item) ?: return@filter true
+            !(m.groupValues[2] == "[::]" && (m.groupValues[1].lowercase() to m.groupValues[3]) in v4Wildcards)
+        }
+        if (deduped.size == items.size) return toml
+
+        val replacement = "[${deduped.joinToString(", ") { "\"${escapeToml(it)}\"" }}]"
+        return normalized.substring(0, openIdx) + replacement + normalized.substring(closeIdx + 1)
     }
 
     private fun escapeToml(value: String): String =
