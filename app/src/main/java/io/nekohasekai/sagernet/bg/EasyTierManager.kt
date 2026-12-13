@@ -44,7 +44,7 @@ object EasyTierManager {
 
     private fun allocateFreeLoopbackPort(): Int {
         return try {
-            ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { it.localPort }
+            ServerSocket(0).use { it.localPort }
         } catch (e: Exception) {
             Logs.w("EasyTier: failed to allocate dynamic port, falling back to 11080", e)
             11080
@@ -85,7 +85,7 @@ object EasyTierManager {
                 throw IllegalStateException(err)
             }
             running = true
-            Logs.i("EasyTier started (instance=$INSTANCE_NAME, socks5=127.0.0.1:$port)")
+            Logs.i("EasyTier started (instance=$INSTANCE_NAME, socks5=0.0.0.0:$port)")
         } catch (t: Throwable) {
             runCatching { EasyTierJNI.stopAllInstances() }
             runCatching { EasyTierJNI.setSocketProtector(null) }
@@ -140,7 +140,10 @@ object EasyTierManager {
         }
 
         sb.appendLine("listeners = []")
-        sb.appendLine("socks5_proxy = \"socks5://127.0.0.1:$socksPort\"")
+        // Bind wildcard 0.0.0.0 instead of 127.0.0.1: EasyTier's setup_socket2_ext() resolves
+        // non-unspecified bind IPs to an interface ("lo") and invokes setsockopt(SO_BINDTODEVICE),
+        // which fails with EPERM (os error 1) on non-root Android. sing-box still connects via 127.0.0.1.
+        sb.appendLine("socks5_proxy = \"socks5://0.0.0.0:$socksPort\"")
         sb.appendLine()
         sb.appendLine("[network_identity]")
         sb.appendLine("network_name = \"${escapeToml(DataStore.easytierNetworkName.trim())}\"")
@@ -204,7 +207,8 @@ object EasyTierManager {
 
         val sb = StringBuilder()
         sb.appendLine("instance_name = \"${escapeToml(INSTANCE_NAME)}\"")
-        sb.appendLine("socks5_proxy = \"socks5://127.0.0.1:$socksPort\"")
+        // Use 0.0.0.0 so EasyTier skips SO_BINDTODEVICE ("lo") which returns EPERM on non-root Android.
+        sb.appendLine("socks5_proxy = \"socks5://0.0.0.0:$socksPort\"")
         for (line in filtered) {
             sb.appendLine(line)
         }
