@@ -21,6 +21,19 @@ object EditTextPreferenceModifiers {
         }
     }
 
+    object MultilineMonospace : EditTextPreference.OnBindEditTextListener {
+
+        override fun onBindEditText(editText: EditText) {
+            editText.typeface = Typeface.MONOSPACE
+            editText.isSingleLine = false
+            editText.inputType = EditorInfo.TYPE_CLASS_TEXT or
+                EditorInfo.TYPE_TEXT_FLAG_MULTI_LINE or
+                EditorInfo.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            editText.setHorizontallyScrolling(true)
+            editText.setSelection(editText.text.length)
+        }
+    }
+
     object Port : EditTextPreference.OnBindEditTextListener {
         private val portLengthFilter = arrayOf(InputFilter.LengthFilter(5))
 

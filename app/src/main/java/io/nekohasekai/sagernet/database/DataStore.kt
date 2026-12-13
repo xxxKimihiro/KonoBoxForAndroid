@@ -203,17 +203,46 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     /** Join the tailnet without a subscription proxy. Requires Tailscale to be configured. */
     fun isTailscaleOnly(): Boolean = tailscaleOnlyMode && isTailscaleConfigured()
 
+    // EasyTier：以进程内 JNI (no_tun + 本地 SOCKS5 + VpnService.protect) 接入，共享单 VPN 出口
+    var easytierEnabled by configurationStore.boolean("easytierEnabled") { false }
+    var easytierNetworkName by configurationStore.string("easytierNetworkName")
+    var easytierNetworkSecret by configurationStore.string("easytierNetworkSecret")
+    var easytierPeers by configurationStore.string("easytierPeers") { "tcp://public.easytier.top:11010" }
+    var easytierIpv4 by configurationStore.string("easytierIpv4")
+    var easytierHostname by configurationStore.string("easytierHostname")
+    var easytierRouteCidrs by configurationStore.string("easytierRouteCidrs")
+    var easytierCustomToml by configurationStore.string("easytierCustomToml")
+    var easytierOnlyMode by configurationStore.boolean(Key.EASYTIER_ONLY_MODE) { false }
+
+    /** Runtime loopback port for EasyTier's built-in SOCKS5 portal. Not persisted. */
+    @Volatile
+    var easytierSocksPort: Int = 0
+
+    fun isEasyTierConfigured(): Boolean =
+        easytierEnabled && (easytierNetworkName.isNotBlank() || easytierCustomToml.isNotBlank())
+
+    /** Join EasyTier without a subscription proxy. Requires EasyTier to be configured. */
+    fun isEasyTierOnly(): Boolean = easytierOnlyMode && isEasyTierConfigured()
+
+    /** Direct-only mode without a subscription proxy (Tailscale-only or EasyTier-only). */
+    fun isTunnelOnly(): Boolean = isTailscaleOnly() || isEasyTierOnly()
+
     /**
-     * Profile used to start the core. In Tailscale-only mode a selected node is
+     * Profile used to start the core. In tunnel-only mode a selected node is
      * optional; a placeholder is used when none is selected.
      */
     fun resolveServiceProfile(): ProxyEntity? {
-        if (isTailscaleOnly()) {
+        if (isTunnelOnly()) {
+            val modeName = if (isEasyTierOnly()) {
+                app.getString(R.string.connection_mode_easytier_only)
+            } else {
+                app.getString(R.string.connection_mode_tailscale_only)
+            }
             return SagerDatabase.proxyDao.getById(selectedProxy) ?: ProxyEntity(
                 type = ProxyEntity.TYPE_SOCKS,
                 socksBean = SOCKSBean().apply {
                     initializeDefaultValues()
-                    name = app.getString(R.string.connection_mode_tailscale_only)
+                    name = modeName
                     serverAddress = "127.0.0.1"
                     serverPort = 1
                 }

@@ -115,6 +115,9 @@
                         <item
                             android:id="@+id/action_connection_mode_tailscale"
                             android:title="@string/connection_mode_tailscale_only" />
+                        <item
+                            android:id="@+id/action_connection_mode_easytier"
+                            android:title="@string/connection_mode_easytier_only" />
                     </group>
                 </menu>
             </item>

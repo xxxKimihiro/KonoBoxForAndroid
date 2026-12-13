@@ -53,6 +53,9 @@ class ServiceNotification(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
 
         fun genTitle(ent: ProxyEntity): String {
+            if (DataStore.isEasyTierOnly()) {
+                return app.getString(R.string.connection_mode_easytier_only)
+            }
             if (DataStore.isTailscaleOnly()) {
                 return if (DataStore.tailscaleExitNode.isNotBlank()) {
                     app.getString(R.string.connection_mode_tailscale_exit_node)

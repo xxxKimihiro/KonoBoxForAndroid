@@ -619,6 +619,25 @@
     <string name="connection_mode_tailscale_need_setup">Enable Tailscale and add an auth key in Settings first.</string>
     <string name="connection_mode_tailscale_exit_node">Tailscale only · Exit node</string>
     <string name="vpn_connected_tailscale">Connected · Tailscale only</string>
+    <string name="easytier" translatable="false">EasyTier</string>
+    <string name="easytier_enable">Enable EasyTier</string>
+    <string name="easytier_enable_sum">Run EasyTier in-process and share KonoBox\'s single VPN exit (no_tun + local SOCKS5 + VpnService.protect). Works alongside Proxy and Tailscale.</string>
+    <string name="easytier_network_name">Network name</string>
+    <string name="easytier_network_name_sum">EasyTier network name (required unless custom TOML is set).</string>
+    <string name="easytier_network_secret">Network secret</string>
+    <string name="easytier_network_secret_sum">EasyTier network password / secret.</string>
+    <string name="easytier_peers">Peers</string>
+    <string name="easytier_peers_sum">One peer URI per line or comma-separated (e.g. tcp://public.easytier.top:11010).</string>
+    <string name="easytier_ipv4">Virtual IPv4</string>
+    <string name="easytier_ipv4_sum">Optional static virtual IPv4/CIDR (e.g. 10.144.144.2/24). Leave empty to use DHCP (10.144.144.0/24).</string>
+    <string name="easytier_hostname">Hostname</string>
+    <string name="easytier_route_cidrs">Remote subnet CIDRs</string>
+    <string name="easytier_route_cidrs_sum">Optional extra remote proxy CIDRs to route into EasyTier (one per line or comma-separated, e.g. 192.168.1.0/24).</string>
+    <string name="easytier_custom_toml">Custom TOML config</string>
+    <string name="easytier_custom_toml_sum">Optional full EasyTier TOML. When set, overrides the fields above (no_tun and local socks5_proxy are enforced automatically).</string>
+    <string name="connection_mode_easytier_only">EasyTier only</string>
+    <string name="connection_mode_easytier_need_setup">Enable EasyTier and set a network name (or custom TOML) in Settings first.</string>
+    <string name="vpn_connected_easytier">Connected · EasyTier only</string>
 
     <string name="wifi_direct">Trusted Wi‑Fi</string>
     <string name="wifi_direct_enable">Direct on trusted Wi‑Fi</string>

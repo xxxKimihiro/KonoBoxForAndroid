@@ -74,6 +74,8 @@ object Key {
 
     /** Connect in Tailscale-only mode: no subscription proxy. */
     const val TAILSCALE_ONLY_MODE = "tailscaleOnlyMode"
+    /** Connect in EasyTier-only mode: no subscription proxy. */
+    const val EASYTIER_ONLY_MODE = "easytierOnlyMode"
     const val RULES_PROVIDER = "rulesProvider"
     const val LOG_LEVEL = "logLevel"
     const val LOG_BUF_SIZE = "logBufSize"

@@ -188,7 +188,7 @@ class BaseService {
             if (intent.action == Action.SERVICE) data.binder else null
 
         fun reload() {
-            if (DataStore.selectedProxy == 0L && !DataStore.isTailscaleOnly()) {
+            if (DataStore.selectedProxy == 0L && !DataStore.isTunnelOnly()) {
                 stopRunner(false, (this as Context).getString(R.string.profile_empty))
             }
             if (canReloadSelector()) {
@@ -227,6 +227,27 @@ class BaseService {
 
         suspend fun startProcesses() {
             data.proxy!!.launch()
+            if (DataStore.isEasyTierConfigured()) {
+                try {
+                    withContext(Dispatchers.IO) {
+                        EasyTierManager.start(DataStore.vpnService)
+                    }
+                } catch (t: Throwable) {
+                    if (DataStore.isEasyTierOnly()) {
+                        throw t
+                    }
+                    // Isolate EasyTier failures so Proxy / Tailscale keep running.
+                    Logs.w("EasyTier failed to start; continuing without EasyTier", t)
+                    val ctx = this as Context
+                    runOnMainDispatcher {
+                        Toast.makeText(
+                            ctx,
+                            "EasyTier: ${t.readableMessage}",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            }
         }
 
         fun startRunner() {
@@ -236,6 +257,7 @@ class BaseService {
         }
 
         fun killProcesses() {
+            EasyTierManager.stop()
             data.wifiDirectApplyJob?.cancel()
             data.wifiDirectApplyJob = null
             WifiDirectHelper.removeWatch(data.wifiWatchListener)
