@@ -52,6 +52,7 @@ class VpnService : BaseVpnService(),
 
     @Suppress("EXPERIMENTAL_API_USAGE")
     override fun killProcesses() {
+        EasyTierManager.stop()
         conn?.close()
         conn = null
         super.killProcesses()
@@ -115,6 +116,16 @@ class VpnService : BaseVpnService(),
             // https://issuetracker.google.com/issues/149636790
             if (ipv6Mode != IPv6Mode.DISABLE) {
                 builder.addRoute("2000::", 3)
+            }
+            // Ensure EasyTier virtual/proxy CIDRs enter TUN even when bypassLan excludes RFC1918.
+            if (DataStore.isEasyTierConfigured()) {
+                EasyTierManager.routeCidrs().forEach { cidr ->
+                    val subnet = Subnet.fromString(cidr) ?: return@forEach
+                    val isV6 = subnet.address.address.size == 16
+                    if (!isV6 || ipv6Mode != IPv6Mode.DISABLE) {
+                        builder.addRoute(subnet.address.hostAddress!!, subnet.prefixSize)
+                    }
+                }
             }
         } else {
             builder.addRoute("0.0.0.0", 0)

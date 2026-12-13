@@ -599,11 +599,15 @@ class ConfigurationFragment @JvmOverloads constructor(
             }
 
             R.id.action_connection_mode_proxy -> {
-                applyConnectionMode(false)
+                applyConnectionMode(tailscaleOnly = false, easytierOnly = false)
             }
 
             R.id.action_connection_mode_tailscale -> {
-                applyConnectionMode(true)
+                applyConnectionMode(tailscaleOnly = true, easytierOnly = false)
+            }
+
+            R.id.action_connection_mode_easytier -> {
+                applyConnectionMode(tailscaleOnly = false, easytierOnly = true)
             }
         }
         return true
@@ -614,20 +618,27 @@ class ConfigurationFragment @JvmOverloads constructor(
         if (!isToolbarReady()) return
         val proxyItem = toolbar.menu.findItem(R.id.action_connection_mode_proxy) ?: return
         val tsItem = toolbar.menu.findItem(R.id.action_connection_mode_tailscale) ?: return
+        val etItem = toolbar.menu.findItem(R.id.action_connection_mode_easytier)
         val tailscaleOnly = DataStore.isTailscaleOnly()
-        proxyItem.isChecked = !tailscaleOnly
+        val easytierOnly = DataStore.isEasyTierOnly()
+        proxyItem.isChecked = !tailscaleOnly && !easytierOnly
         tsItem.isChecked = tailscaleOnly
+        etItem?.isChecked = easytierOnly
         proxyItem.setOnMenuItemClickListener {
-            applyConnectionMode(false)
+            applyConnectionMode(tailscaleOnly = false, easytierOnly = false)
             true
         }
         tsItem.setOnMenuItemClickListener {
-            applyConnectionMode(true)
+            applyConnectionMode(tailscaleOnly = true, easytierOnly = false)
+            true
+        }
+        etItem?.setOnMenuItemClickListener {
+            applyConnectionMode(tailscaleOnly = false, easytierOnly = true)
             true
         }
     }
 
-    private fun applyConnectionMode(tailscaleOnly: Boolean) {
+    private fun applyConnectionMode(tailscaleOnly: Boolean, easytierOnly: Boolean) {
         if (tailscaleOnly && !DataStore.isTailscaleConfigured()) {
             snackbar(getString(R.string.connection_mode_tailscale_need_setup))
                 .setAction(R.string.settings) {
@@ -636,9 +647,19 @@ class ConfigurationFragment @JvmOverloads constructor(
             checkConnectionModeMenu()
             return
         }
-        val changed = DataStore.tailscaleOnlyMode != tailscaleOnly
+        if (easytierOnly && !DataStore.isEasyTierConfigured()) {
+            snackbar(getString(R.string.connection_mode_easytier_need_setup))
+                .setAction(R.string.settings) {
+                    (requireActivity() as MainActivity).displayFragmentWithId(R.id.nav_settings)
+                }.show()
+            checkConnectionModeMenu()
+            return
+        }
+        val changed =
+            DataStore.tailscaleOnlyMode != tailscaleOnly || DataStore.easytierOnlyMode != easytierOnly
         DataStore.tailscaleOnlyMode = tailscaleOnly
-        if (tailscaleOnly) DataStore.trustedWifiHaltedVpn = false
+        DataStore.easytierOnlyMode = easytierOnly
+        if (tailscaleOnly || easytierOnly) DataStore.trustedWifiHaltedVpn = false
         checkConnectionModeMenu()
         if (!changed) return
         io.nekohasekai.sagernet.utils.TrustedWifiCoordinator.syncWatcher()

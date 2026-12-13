@@ -91,8 +91,11 @@ class StatsBar @JvmOverloads constructor(
                 if (allowShow) performShow()
                 setStatus(
                     app.getText(
-                        if (DataStore.isTailscaleOnly()) R.string.vpn_connected_tailscale
-                        else R.string.vpn_connected
+                        when {
+                            DataStore.isEasyTierOnly() -> R.string.vpn_connected_easytier
+                            DataStore.isTailscaleOnly() -> R.string.vpn_connected_tailscale
+                            else -> R.string.vpn_connected
+                        }
                     )
                 )
             }

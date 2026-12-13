@@ -60,7 +60,7 @@ class ProxyInstance(profile: ProxyEntity, var service: BaseService.Interface? = 
                 autoOutboundWatcher = AutoOutboundWatcher(this, config.orderFallbackGroups)
                 autoOutboundWatcher?.start(svc)
             }
-            if (svc != null && notTmp && !DataStore.isTailscaleOnly()) {
+            if (svc != null && notTmp && !DataStore.isTunnelOnly()) {
                 connectFailover = ConnectFailover(this)
                 connectFailover?.start(svc)
             }

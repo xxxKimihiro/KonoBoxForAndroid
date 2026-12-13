@@ -567,4 +567,22 @@
     <string name="tailscale_exit_node">Exit node</string>
     <string name="tailscale_exit_node_sum">可选。填写后，仅 Tailscale 模式下全部流量会经该出口。也可填名称或 IP。</string>
     <string name="tailscale_accept_routes">接受子网路由</string>
+    <string name="easytier_enable">启用 EasyTier</string>
+    <string name="easytier_enable_sum">在进程内运行 EasyTier 并共享 KonoBox 单一 VPN 出口（no_tun + 本地 SOCKS5 + protect）。可与代理节点和 Tailscale 同时开启。</string>
+    <string name="easytier_network_name">网络名称</string>
+    <string name="easytier_network_name_sum">EasyTier 网络名（未填写自定义 TOML 时必填）。</string>
+    <string name="easytier_network_secret">网络密钥</string>
+    <string name="easytier_network_secret_sum">EasyTier 网络密码 / 密钥。</string>
+    <string name="easytier_peers">节点地址 (Peers)</string>
+    <string name="easytier_peers_sum">每行或逗号分隔一个节点 URI（如 tcp://public.easytier.top:11010）。</string>
+    <string name="easytier_ipv4">虚拟 IPv4</string>
+    <string name="easytier_ipv4_sum">可选静态虚拟 IPv4/网段（如 10.144.144.2/24）；留空则自动 DHCP（10.144.144.0/24）。</string>
+    <string name="easytier_hostname">主机名</string>
+    <string name="easytier_route_cidrs">远端子网路由 (CIDR)</string>
+    <string name="easytier_route_cidrs_sum">可选，需要经 EasyTier 访问的远端代理子网（每行或逗号分隔，如 192.168.1.0/24）。</string>
+    <string name="easytier_custom_toml">自定义 TOML 配置</string>
+    <string name="easytier_custom_toml_sum">可选完整 EasyTier TOML；填写后优先使用，并自动强制 no_tun 与本地 socks5_proxy。</string>
+    <string name="connection_mode_easytier_only">仅 EasyTier</string>
+    <string name="connection_mode_easytier_need_setup">请先在设置中启用 EasyTier 并填写网络名称（或自定义 TOML）。</string>
+    <string name="vpn_connected_easytier">已连接 · 仅 EasyTier</string>
 </resources>

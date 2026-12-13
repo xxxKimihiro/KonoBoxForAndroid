@@ -188,7 +188,7 @@ class BaseService {
             if (intent.action == Action.SERVICE) data.binder else null
 
         fun reload() {
-            if (DataStore.selectedProxy == 0L && !DataStore.isTailscaleOnly()) {
+            if (DataStore.selectedProxy == 0L && !DataStore.isTunnelOnly()) {
                 stopRunner(false, (this as Context).getString(R.string.profile_empty))
             }
             if (canReloadSelector()) {
@@ -227,6 +227,9 @@ class BaseService {
 
         suspend fun startProcesses() {
             data.proxy!!.launch()
+            if (DataStore.isEasyTierConfigured()) {
+                EasyTierManager.start(DataStore.vpnService)
+            }
         }
 
         fun startRunner() {
@@ -236,6 +239,7 @@ class BaseService {
         }
 
         fun killProcesses() {
+            EasyTierManager.stop()
             data.wifiDirectApplyJob?.cancel()
             data.wifiDirectApplyJob = null
             WifiDirectHelper.removeWatch(data.wifiWatchListener)

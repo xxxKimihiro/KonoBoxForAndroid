@@ -1,0 +1,312 @@
+package io.nekohasekai.sagernet.bg
+
+import android.os.Build
+import com.easytier.jni.EasyTierJNI
+import com.easytier.jni.SocketProtector
+import io.nekohasekai.sagernet.database.DataStore
+import io.nekohasekai.sagernet.ktx.Logs
+import io.nekohasekai.sagernet.ktx.isIpAddress
+import io.nekohasekai.sagernet.utils.Subnet
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.URI
+
+/**
+ * Manages the embedded EasyTier native instance (Plan B: in-process JNI with
+ * `no_tun = true`, built-in loopback SOCKS5 portal, and VpnService.protect(fd)
+ * callback so EasyTier shares KonoBox's single Android VpnService exit).
+ */
+object EasyTierManager {
+
+    const val INSTANCE_NAME = "konobox"
+    const val OUTBOUND_TAG = "easytier"
+    const val DEFAULT_VIRTUAL_CIDR = "10.144.144.0/24"
+    const val DEFAULT_PEER = "tcp://public.easytier.top:11010"
+
+    private val lock = Any()
+
+    @Volatile
+    private var running = false
+
+    /**
+     * Ensures a free local loopback port is assigned for EasyTier's SOCKS5 portal
+     * before sing-box config generation.
+     */
+    fun ensureLocalPort(): Int = synchronized(lock) {
+        val current = DataStore.easytierSocksPort
+        if (current in 1024..65535) {
+            return current
+        }
+        val port = allocateFreeLoopbackPort()
+        DataStore.easytierSocksPort = port
+        port
+    }
+
+    private fun allocateFreeLoopbackPort(): Int {
+        return try {
+            ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { it.localPort }
+        } catch (e: Exception) {
+            Logs.w("EasyTier: failed to allocate dynamic port, falling back to 11080", e)
+            11080
+        }
+    }
+
+    fun start(vpnService: VpnService?) = synchronized(lock) {
+        if (!DataStore.isEasyTierConfigured()) return
+
+        if (!EasyTierJNI.isAvailable()) {
+            val reason = EasyTierJNI.getLoadError()?.message ?: "libeasytier_android_jni.so not found"
+            throw IllegalStateException("EasyTier native library unavailable: $reason")
+        }
+
+        // Stop any stale instance first.
+        stopLocked()
+
+        val port = ensureLocalPort()
+        val toml = buildToml(port)
+
+        if (vpnService != null) {
+            EasyTierJNI.setSocketProtector(SocketProtector { fd ->
+                vpnService.protect(fd)
+            })
+        } else {
+            EasyTierJNI.setSocketProtector(null)
+        }
+
+        try {
+            val parseRc = EasyTierJNI.parseConfig(toml)
+            if (parseRc != 0) {
+                val err = EasyTierJNI.getLastError() ?: "Invalid EasyTier TOML configuration"
+                throw IllegalArgumentException(err)
+            }
+            val rc = EasyTierJNI.runNetworkInstance(toml)
+            if (rc != 0) {
+                val err = EasyTierJNI.getLastError() ?: "Failed to start EasyTier instance"
+                throw IllegalStateException(err)
+            }
+            running = true
+            Logs.i("EasyTier started (instance=$INSTANCE_NAME, socks5=127.0.0.1:$port)")
+        } catch (t: Throwable) {
+            runCatching { EasyTierJNI.stopAllInstances() }
+            runCatching { EasyTierJNI.setSocketProtector(null) }
+            running = false
+            throw t
+        }
+    }
+
+    fun stop() = synchronized(lock) {
+        stopLocked()
+    }
+
+    private fun stopLocked() {
+        if (!EasyTierJNI.isAvailable()) {
+            running = false
+            DataStore.easytierSocksPort = 0
+            return
+        }
+        if (running) {
+            runCatching {
+                EasyTierJNI.deleteNetworkInstance(INSTANCE_NAME)
+                EasyTierJNI.stopAllInstances()
+            }.onFailure { Logs.w("EasyTier stop error", it) }
+        }
+        runCatching { EasyTierJNI.setSocketProtector(null) }
+        running = false
+        DataStore.easytierSocksPort = 0
+    }
+
+    fun buildToml(socksPort: Int): String {
+        val custom = DataStore.easytierCustomToml.trim()
+        if (custom.isNotEmpty()) {
+            return normalizeCustomToml(custom, socksPort)
+        }
+
+        val sb = StringBuilder()
+        sb.appendLine("instance_name = \"${escapeToml(INSTANCE_NAME)}\"")
+
+        val hostname = DataStore.easytierHostname.trim().ifEmpty {
+            Build.MODEL?.replace(Regex("[^A-Za-z0-9-]"), "-")?.trim('-')?.ifEmpty { "konobox" }
+                ?: "konobox"
+        }
+        sb.appendLine("hostname = \"${escapeToml(hostname)}\"")
+
+        val ipv4 = DataStore.easytierIpv4.trim()
+        if (ipv4.isNotEmpty()) {
+            val formattedIpv4 = if (ipv4.contains('/')) ipv4 else "$ipv4/24"
+            sb.appendLine("ipv4 = \"${escapeToml(formattedIpv4)}\"")
+            sb.appendLine("dhcp = false")
+        } else {
+            sb.appendLine("dhcp = true")
+        }
+
+        sb.appendLine("listeners = []")
+        sb.appendLine("socks5_proxy = \"socks5://127.0.0.1:$socksPort\"")
+        sb.appendLine()
+        sb.appendLine("[network_identity]")
+        sb.appendLine("network_name = \"${escapeToml(DataStore.easytierNetworkName.trim())}\"")
+        sb.appendLine("network_secret = \"${escapeToml(DataStore.easytierNetworkSecret.trim())}\"")
+
+        val peers = parseListEntries(DataStore.easytierPeers)
+        for (peer in peers) {
+            sb.appendLine()
+            sb.appendLine("[[peer]]")
+            sb.appendLine("uri = \"${escapeToml(peer)}\"")
+        }
+
+        sb.appendLine()
+        sb.appendLine("[flags]")
+        sb.appendLine("no_tun = true")
+        return sb.toString()
+    }
+
+    /**
+     * Ensures user-supplied custom TOML uses KonoBox's managed instance_name,
+     * loopback socks5_proxy port, and `no_tun = true` so it shares KonoBox's TUN.
+     */
+    internal fun normalizeCustomToml(raw: String, socksPort: Int): String {
+        val lines = raw.lines()
+        val filtered = ArrayList<String>(lines.size + 4)
+        var inTable = false
+        var inFlags = false
+        var sawFlags = false
+        var insertedNoTun = false
+
+        for (line in lines) {
+            val trimmed = line.trim()
+            if (trimmed.startsWith("[")) {
+                if (inFlags && !insertedNoTun) {
+                    filtered.add("no_tun = true")
+                    insertedNoTun = true
+                }
+                inTable = true
+                inFlags = trimmed == "[flags]"
+                if (inFlags) sawFlags = true
+                filtered.add(line)
+                continue
+            }
+
+            if (!inTable) {
+                if (trimmed.startsWith("instance_name") && trimmed.contains('=')) continue
+                if (trimmed.startsWith("socks5_proxy") && trimmed.contains('=')) continue
+            } else if (inFlags) {
+                if (trimmed.startsWith("no_tun") && trimmed.contains('=')) continue
+            }
+            filtered.add(line)
+        }
+
+        if (inFlags && !insertedNoTun) {
+            filtered.add("no_tun = true")
+            insertedNoTun = true
+        }
+
+        val sb = StringBuilder()
+        sb.appendLine("instance_name = \"${escapeToml(INSTANCE_NAME)}\"")
+        sb.appendLine("socks5_proxy = \"socks5://127.0.0.1:$socksPort\"")
+        for (line in filtered) {
+            sb.appendLine(line)
+        }
+        if (!sawFlags) {
+            sb.appendLine()
+            sb.appendLine("[flags]")
+            sb.appendLine("no_tun = true")
+        }
+        return sb.toString()
+    }
+
+    /**
+     * Returns all IPv4/IPv6 CIDRs that should route through EasyTier:
+     * - the local EasyTier virtual network CIDR (derived from ipv4 or default 10.144.144.0/24)
+     * - any additional remote/subnet proxy CIDRs configured by the user
+     */
+    fun routeCidrs(): List<String> {
+        val cidrs = LinkedHashSet<String>()
+
+        val configuredIpv4 = DataStore.easytierIpv4.trim().ifEmpty {
+            extractIpv4FromCustomToml(DataStore.easytierCustomToml)
+        }
+        if (configuredIpv4.isNotEmpty()) {
+            val normalized = normalizeCidr(
+                if (configuredIpv4.contains('/')) configuredIpv4 else "$configuredIpv4/24"
+            )
+            if (normalized != null) {
+                cidrs.add(normalized)
+            } else {
+                cidrs.add(DEFAULT_VIRTUAL_CIDR)
+            }
+        } else {
+            cidrs.add(DEFAULT_VIRTUAL_CIDR)
+        }
+
+        for (entry in parseListEntries(DataStore.easytierRouteCidrs)) {
+            val normalized = normalizeCidr(entry)
+            if (normalized != null) {
+                cidrs.add(normalized)
+            }
+        }
+
+        return cidrs.toList()
+    }
+
+    /**
+     * Returns non-IP hostnames from EasyTier peer URIs so sing-box resolves them
+     * via dns-direct rather than deadlocking on a broken proxy node.
+     */
+    fun peerHostnames(): List<String> {
+        val hosts = LinkedHashSet<String>()
+        val uris = ArrayList<String>()
+        uris.addAll(parseListEntries(DataStore.easytierPeers))
+        val custom = DataStore.easytierCustomToml
+        if (custom.isNotBlank()) {
+            val uriRegex = Regex("""uri\s*=\s*["']([^"']+)["']""")
+            for (match in uriRegex.findAll(custom)) {
+                uris.add(match.groupValues[1])
+            }
+        }
+        for (rawUri in uris) {
+            val host = runCatching { URI(rawUri).host }.getOrNull()?.trim()
+            if (!host.isNullOrEmpty() && !host.isIpAddress()) {
+                hosts.add(host)
+            }
+        }
+        return hosts.toList()
+    }
+
+    private fun extractIpv4FromCustomToml(toml: String): String {
+        if (toml.isBlank()) return ""
+        val match = Regex("""(?m)^\s*ipv4\s*=\s*["']([^"']+)["']""").find(toml)
+        return match?.groupValues?.getOrNull(1)?.trim().orEmpty()
+    }
+
+    private fun parseListEntries(raw: String): List<String> {
+        if (raw.isBlank()) return emptyList()
+        return raw.split('\n', ',', ';')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && !it.startsWith("#") }
+    }
+
+    /**
+     * Converts an IP or CIDR string into a canonical masked network CIDR string
+     * (e.g. "10.144.144.5/24" -> "10.144.144.0/24") suitable for both sing-box
+     * route rules and Android VpnService.Builder.addRoute().
+     */
+    fun normalizeCidr(raw: String): String? {
+        val subnet = Subnet.fromString(raw.trim()) ?: return null
+        val bytes = subnet.address.address.copyOf()
+        val prefix = subnet.prefixSize
+        var i = prefix / 8
+        if (prefix % 8 > 0 && i < bytes.size) {
+            val mask = (0xFF shl (8 - (prefix % 8))) and 0xFF
+            bytes[i] = (bytes[i].toInt() and mask).toByte()
+            i++
+        }
+        while (i < bytes.size) {
+            bytes[i] = 0
+            i++
+        }
+        val maskedAddr = InetAddress.getByAddress(bytes).hostAddress ?: return null
+        return "$maskedAddr/$prefix"
+    }
+
+    private fun escapeToml(value: String): String =
+        value.replace("\\", "\\\\").replace("\"", "\\\"")
+}

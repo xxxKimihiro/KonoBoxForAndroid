@@ -2,6 +2,7 @@ package io.nekohasekai.sagernet.fmt
 
 import android.widget.Toast
 import io.nekohasekai.sagernet.*
+import io.nekohasekai.sagernet.bg.EasyTierManager
 import io.nekohasekai.sagernet.bg.VpnService
 import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.database.ProxyEntity
@@ -143,14 +144,15 @@ fun buildConfig(
     }
 
     val tailscaleOnly = !forTest && !forExport && DataStore.isTailscaleOnly()
+    val tunnelOnly = !forTest && !forExport && DataStore.isTunnelOnly()
     val extraRules = if (forTest) listOf() else SagerDatabase.rulesDao.enabledRules()
     val extraProxies =
-        if (forTest || tailscaleOnly) mapOf() else SagerDatabase.proxyDao.getEntities(extraRules.mapNotNull { rule ->
+        if (forTest || tunnelOnly) mapOf() else SagerDatabase.proxyDao.getEntities(extraRules.mapNotNull { rule ->
             rule.outbound.takeIf { it > 0 && it != proxy.id }
         }.toHashSet().toList()).associateBy { it.id }
     // autoSwitchOnFail：把当前分组成员都放进 selector，连接失败时可热切换而不必整表重建
     val buildSelector =
-        !tailscaleOnly && !forTest && group != null && !forExport && !nodePinned &&
+        !tunnelOnly && !forTest && group != null && !forExport && !nodePinned &&
             autoOutboundMode == AutoOutboundMode.OFF &&
             (group.isSelector || DataStore.autoSwitchOnFail)
     val userDNSRuleList = mutableListOf<DNSRule_DefaultOptions>()
@@ -164,10 +166,10 @@ fun buildConfig(
         .mapNotNull { dns -> dns.trim().takeIf { it.isNotBlank() && !it.startsWith("#") } }
     val enableDnsRouting = DataStore.enableDnsRouting
     // Feature enabled → build hot-switch-friendly config (selector can pick bypass).
-    // Tailscale-only mode stays on its own routing and ignores Trusted Wi‑Fi switches.
-    val wifiDirectFeature = !tailscaleOnly && !forTest && !forExport && DataStore.wifiDirectEnabled &&
+    // Tunnel-only mode stays on its own routing and ignores Trusted Wi‑Fi switches.
+    val wifiDirectFeature = !tunnelOnly && !forTest && !forExport && DataStore.wifiDirectEnabled &&
         DataStore.wifiTrustedAction == WifiTrustedAction.DIRECT
-    val wifiDirect = !tailscaleOnly && !forTest && WifiDirectHelper.shouldUseDirect()
+    val wifiDirect = !tunnelOnly && !forTest && WifiDirectHelper.shouldUseDirect()
     if (!forTest) DataStore.wifiDirectActive = wifiDirect
     // FakeDNS + Direct is unsafe; keep it off whenever Trusted Wi‑Fi hot-switch is built in.
     val useFakeDns = DataStore.enableFakeDns && !forTest && !wifiDirectFeature && !wifiDirect
@@ -576,7 +578,7 @@ fun buildConfig(
 
         // build outbounds
         resultSelectorGroupId = if (buildSelector) group!!.id else -1L
-        if (tailscaleOnly) {
+        if (tunnelOnly) {
             // No subscription node: TAG_PROXY is direct so existing rules keep a valid target.
             outbounds.add(Outbound().apply {
                 tag = TAG_PROXY
@@ -737,7 +739,7 @@ fun buildConfig(
                     -1L -> TAG_BYPASS
                     -2L -> TAG_BLOCK
                     else -> when {
-                        tailscaleOnly -> TAG_DIRECT
+                        tunnelOnly -> TAG_DIRECT
                         outId == proxy.id -> TAG_PROXY
                         else -> tagMap[outId] ?: ""
                     }
@@ -861,7 +863,7 @@ fun buildConfig(
                 dnsServerFromAddress(
                     it ?: throw Exception("No remote DNS, check your settings!"),
                     "dns-remote",
-                    detour = if (tailscaleOnly) null else TAG_PROXY,
+                    detour = if (tunnelOnly) null else TAG_PROXY,
                     domainResolver = "dns-direct",
                 )
             )
@@ -871,7 +873,7 @@ fun buildConfig(
         // (proxy or bypass) via dns-remote — no rebuild needed on Wi‑Fi change.
         dns.final_ = when {
             forTest -> "dns-direct"
-            tailscaleOnly -> "dns-direct"
+            tunnelOnly -> "dns-direct"
             wifiDirectFeature -> "dns-remote"
             wifiDirect -> "dns-direct"
             else -> "dns-remote"
@@ -898,7 +900,7 @@ fun buildConfig(
             // TCP 经 detour=TAG_PROXY：热切时 selector 选到 bypass 即等价直连。
             // Omit detour when it would be an empty direct outbound (same check as DNS).
             val tsDetour =
-                if (tailscaleOnly || (wifiDirect && !wifiDirectFeature)) null else TAG_PROXY
+                if (tunnelOnly || (wifiDirect && !wifiDirectFeature)) null else TAG_PROXY
             endpoints.add(Endpoint_TailscaleOptions().apply {
                     type = "tailscale"
                     tag = tsTag
@@ -941,6 +943,38 @@ fun buildConfig(
                 // Exit node: all remaining traffic goes through the tailscale endpoint.
                 // Otherwise only tailnet CIDRs (rule above) use it; everything else is Direct.
                 route.final_ = if (DataStore.tailscaleExitNode.isNotBlank()) tsTag else TAG_DIRECT
+            }
+        }
+
+        // EasyTier：进程内 JNI (no_tun + 本地 SOCKS5 + VpnService.protect) 接入，
+        // 共享 KonoBox 单 VPN 出口，把 EasyTier 虚拟网段与子网路由导向本地 SOCKS5。
+        if (!forTest && !forExport && DataStore.isEasyTierConfigured()) {
+            val etPort = EasyTierManager.ensureLocalPort()
+            val etTag = EasyTierManager.OUTBOUND_TAG
+            outbounds.add(Outbound_SocksOptions().apply {
+                type = "socks"
+                tag = etTag
+                server = LOCALHOST
+                server_port = etPort
+                version = "5"
+            })
+            val etCidrs = EasyTierManager.routeCidrs()
+            if (etCidrs.isNotEmpty()) {
+                route.rules.add(0, Rule_DefaultOptions().apply {
+                    ip_cidr = etCidrs
+                    outbound = etTag
+                })
+            }
+            val etPeerHosts = EasyTierManager.peerHostnames()
+            if (etPeerHosts.isNotEmpty()) {
+                dns.rules.add(0, DNSRule_DefaultOptions().apply {
+                    domain = etPeerHosts
+                    server = "dns-direct"
+                    applyDnsStrategy(directDnsStrategy)
+                })
+            }
+            if (DataStore.isEasyTierOnly() && !tailscaleOnly) {
+                route.final_ = TAG_DIRECT
             }
         }
 
@@ -1012,7 +1046,7 @@ fun buildConfig(
         if (!forTest) _hack_custom_config = DataStore.globalCustomConfig
     }.let {
         val configMap = it.asMap()
-        if (!tailscaleOnly) {
+        if (!tunnelOnly) {
             Util.mergeJSON(configMap, proxy.requireBean().customConfigJson ?: "")
         }
         ConfigBuildResult(

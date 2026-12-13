@@ -122,12 +122,61 @@ jobs:
           path: app/libs/libcore.aar
           if-no-files-found: error
 
+  easytier:
+    name: Native Build (EasyTier JNI)
+    runs-on: ubuntu-latest
+    needs:
+      - version
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.version.outputs.commit_sha }}
+      - name: EasyTier Status
+        run: git ls-files easytier-jni | xargs cat | sha1sum > easytier_status
+      - name: EasyTier Cache
+        id: cache
+        uses: actions/cache@v5
+        with:
+          path: |
+            app/src/main/jniLibs
+          key: easytier-jni-${{ hashFiles('.github/workflows/*', 'easytier_status') }}
+      - name: Install protoc
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
+      - name: Install Rust
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+      - name: Rust Cache
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: easytier-jni
+      - name: Install cargo-ndk
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: taiki-e/install-action@cargo-ndk
+      - name: Build EasyTier JNI
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          export ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME}}"
+          chmod +x easytier-jni/build.sh
+          ./easytier-jni/build.sh
+      - name: Upload EasyTier JNI
+        uses: actions/upload-artifact@v6
+        with:
+          name: easytier-jni-libs
+          path: app/src/main/jniLibs
+          if-no-files-found: error
+
   build:
     name: Build OSS APK
     runs-on: ubuntu-latest
     needs:
       - version
       - libcore
+      - easytier
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -138,6 +187,11 @@ jobs:
         with:
           name: libcore.aar
           path: app/libs
+      - name: Download EasyTier JNI
+        uses: actions/download-artifact@v7
+        with:
+          name: easytier-jni-libs
+          path: app/src/main/jniLibs
       - name: Set up JDK 17
         uses: actions/setup-java@v5
         with:
@@ -204,6 +258,7 @@ jobs:
     needs:
       - version
       - libcore
+      - easytier
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -214,6 +269,11 @@ jobs:
         with:
           name: libcore.aar
           path: app/libs
+      - name: Download EasyTier JNI
+        uses: actions/download-artifact@v7
+        with:
+          name: easytier-jni-libs
+          path: app/src/main/jniLibs
       - name: Set up JDK 17
         uses: actions/setup-java@v5
         with:

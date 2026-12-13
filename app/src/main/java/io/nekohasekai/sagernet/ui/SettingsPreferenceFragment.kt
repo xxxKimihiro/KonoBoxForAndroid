@@ -246,6 +246,30 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat() {
             forceReloadListener
         findPreference<SwitchPreference>("tailscaleAcceptRoutes")!!.onPreferenceChangeListener =
             forceReloadListener
+
+        // EasyTier runs in-process alongside sing-box; any change needs a full reload.
+        findPreference<SwitchPreference>("easytierEnabled")!!.onPreferenceChangeListener =
+            forceReloadListener
+        findPreference<EditTextPreference>("easytierNetworkName")!!.onPreferenceChangeListener =
+            forceReloadListener
+        findPreference<EditTextPreference>("easytierNetworkSecret")!!.onPreferenceChangeListener =
+            forceReloadListener
+        findPreference<EditTextPreference>("easytierPeers")!!.apply {
+            setOnBindEditTextListener(EditTextPreferenceModifiers.Hosts)
+            onPreferenceChangeListener = forceReloadListener
+        }
+        findPreference<EditTextPreference>("easytierIpv4")!!.onPreferenceChangeListener =
+            forceReloadListener
+        findPreference<EditTextPreference>("easytierHostname")!!.onPreferenceChangeListener =
+            forceReloadListener
+        findPreference<EditTextPreference>("easytierRouteCidrs")!!.apply {
+            setOnBindEditTextListener(EditTextPreferenceModifiers.Hosts)
+            onPreferenceChangeListener = forceReloadListener
+        }
+        findPreference<EditTextPreference>("easytierCustomToml")!!.apply {
+            setOnBindEditTextListener(EditTextPreferenceModifiers.Hosts)
+            onPreferenceChangeListener = forceReloadListener
+        }
     }
 
     override fun onResume() {
