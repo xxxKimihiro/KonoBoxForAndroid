@@ -14,6 +14,6 @@ cargo ndk \
   -t armeabi-v7a \
   -t x86 \
   -t x86_64 \
-  -p 21 \
+  --platform 21 \
   -o "$OUT_DIR" \
   build --release
