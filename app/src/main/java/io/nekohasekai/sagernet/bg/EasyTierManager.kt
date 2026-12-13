@@ -59,8 +59,8 @@ object EasyTierManager {
             throw IllegalStateException("EasyTier native library unavailable: $reason")
         }
 
-        // Stop any stale instance first.
-        stopLocked()
+        // Stop any stale instance first, keeping the port already baked into sing-box.
+        stopLocked(resetPort = false)
 
         val port = ensureLocalPort()
         val toml = buildToml(port)
@@ -95,13 +95,13 @@ object EasyTierManager {
     }
 
     fun stop() = synchronized(lock) {
-        stopLocked()
+        stopLocked(resetPort = true)
     }
 
-    private fun stopLocked() {
+    private fun stopLocked(resetPort: Boolean = true) {
         if (!EasyTierJNI.isAvailable()) {
             running = false
-            DataStore.easytierSocksPort = 0
+            if (resetPort) DataStore.easytierSocksPort = 0
             return
         }
         if (running) {
@@ -112,7 +112,7 @@ object EasyTierManager {
         }
         runCatching { EasyTierJNI.setSocketProtector(null) }
         running = false
-        DataStore.easytierSocksPort = 0
+        if (resetPort) DataStore.easytierSocksPort = 0
     }
 
     fun buildToml(socksPort: Int): String {
@@ -164,32 +164,35 @@ object EasyTierManager {
      * loopback socks5_proxy port, and `no_tun = true` so it shares KonoBox's TUN.
      */
     internal fun normalizeCustomToml(raw: String, socksPort: Int): String {
-        val lines = raw.lines()
+        val cleaned = raw.removePrefix("\uFEFF")
+        val lines = cleaned.lines()
         val filtered = ArrayList<String>(lines.size + 4)
+        val tableHeaderRegex = Regex("""^\s*\[.+]\s*(#.*)?$""")
+        val flagsHeaderRegex = Regex("""^\s*\[\s*flags\s*]\s*(#.*)?$""")
+        val topManagedKeyRegex = Regex("""^\s*(?:instance_name|socks5_proxy)\s*=""")
+        val noTunKeyRegex = Regex("""^\s*(?:no_tun|noTun)\s*=""")
         var inTable = false
         var inFlags = false
         var sawFlags = false
         var insertedNoTun = false
 
         for (line in lines) {
-            val trimmed = line.trim()
-            if (trimmed.startsWith("[")) {
+            if (tableHeaderRegex.matches(line)) {
                 if (inFlags && !insertedNoTun) {
                     filtered.add("no_tun = true")
                     insertedNoTun = true
                 }
                 inTable = true
-                inFlags = trimmed == "[flags]"
+                inFlags = flagsHeaderRegex.matches(line)
                 if (inFlags) sawFlags = true
                 filtered.add(line)
                 continue
             }
 
             if (!inTable) {
-                if (trimmed.startsWith("instance_name") && trimmed.contains('=')) continue
-                if (trimmed.startsWith("socks5_proxy") && trimmed.contains('=')) continue
+                if (topManagedKeyRegex.containsMatchIn(line)) continue
             } else if (inFlags) {
-                if (trimmed.startsWith("no_tun") && trimmed.contains('=')) continue
+                if (noTunKeyRegex.containsMatchIn(line)) continue
             }
             filtered.add(line)
         }
@@ -215,25 +218,58 @@ object EasyTierManager {
 
     /**
      * Returns all IPv4/IPv6 CIDRs that should route through EasyTier:
-     * - the local EasyTier virtual network CIDR (derived from ipv4 or default 10.144.144.0/24)
-     * - any additional remote/subnet proxy CIDRs configured by the user
+     * - the local EasyTier virtual network CIDR (derived from ipv4/dhcp/ipv6 or default 10.144.144.0/24)
+     * - manual remote `routes = [...]` declared in custom TOML
+     * - any additional remote/subnet proxy CIDRs configured by the user in Settings
      */
     fun routeCidrs(): List<String> {
         val cidrs = LinkedHashSet<String>()
+        val custom = DataStore.easytierCustomToml.removePrefix("\uFEFF").trim()
 
-        val configuredIpv4 = DataStore.easytierIpv4.trim().ifEmpty {
-            extractIpv4FromCustomToml(DataStore.easytierCustomToml)
-        }
-        if (configuredIpv4.isNotEmpty()) {
-            val normalized = normalizeCidr(
-                if (configuredIpv4.contains('/')) configuredIpv4 else "$configuredIpv4/24"
-            )
-            if (normalized != null) {
-                cidrs.add(normalized)
-            } else {
-                cidrs.add(DEFAULT_VIRTUAL_CIDR)
+        var addedPrimaryV4 = false
+        if (custom.isNotEmpty()) {
+            // Custom TOML takes precedence over the individual form fields (same as buildToml).
+            val tomlIpv4 = extractTopLevelStringKey(custom, "ipv4")
+            val tomlDhcpCidr = extractTopLevelStringKey(custom, "dhcp")
+            val primaryV4 = tomlIpv4.ifEmpty { tomlDhcpCidr }
+            if (primaryV4.isNotEmpty()) {
+                val normalized = normalizeCidr(
+                    if (primaryV4.contains('/')) primaryV4 else "$primaryV4/24"
+                )
+                if (normalized != null) {
+                    cidrs.add(normalized)
+                    addedPrimaryV4 = true
+                }
+            }
+            val tomlIpv6 = extractTopLevelStringKey(custom, "ipv6")
+            if (tomlIpv6.isNotEmpty()) {
+                val normalizedV6 = normalizeCidr(
+                    if (tomlIpv6.contains('/')) tomlIpv6 else "$tomlIpv6/64"
+                )
+                if (normalizedV6 != null) {
+                    cidrs.add(normalizedV6)
+                }
+            }
+            for (route in extractTopLevelStringArray(custom, "routes")) {
+                val normalized = normalizeCidr(route)
+                if (normalized != null) {
+                    cidrs.add(normalized)
+                }
             }
         } else {
+            val configuredIpv4 = DataStore.easytierIpv4.trim()
+            if (configuredIpv4.isNotEmpty()) {
+                val normalized = normalizeCidr(
+                    if (configuredIpv4.contains('/')) configuredIpv4 else "$configuredIpv4/24"
+                )
+                if (normalized != null) {
+                    cidrs.add(normalized)
+                    addedPrimaryV4 = true
+                }
+            }
+        }
+
+        if (!addedPrimaryV4) {
             cidrs.add(DEFAULT_VIRTUAL_CIDR)
         }
 
@@ -248,19 +284,29 @@ object EasyTierManager {
     }
 
     /**
-     * Returns non-IP hostnames from EasyTier peer URIs so sing-box resolves them
-     * via dns-direct rather than deadlocking on a broken proxy node.
+     * Returns non-IP hostnames from EasyTier peer URIs (and STUN servers if configured)
+     * so sing-box resolves them via dns-direct rather than FakeDNS or a broken proxy node.
      */
     fun peerHostnames(): List<String> {
         val hosts = LinkedHashSet<String>()
         val uris = ArrayList<String>()
-        uris.addAll(parseListEntries(DataStore.easytierPeers))
-        val custom = DataStore.easytierCustomToml
-        if (custom.isNotBlank()) {
-            val uriRegex = Regex("""uri\s*=\s*["']([^"']+)["']""")
+        val custom = DataStore.easytierCustomToml.removePrefix("\uFEFF").trim()
+        if (custom.isNotEmpty()) {
+            val uriRegex = Regex("""(?m)^\s*uri\s*=\s*["']([^"']+)["']""")
             for (match in uriRegex.findAll(custom)) {
                 uris.add(match.groupValues[1])
             }
+            for (stun in extractTopLevelStringArray(custom, "stun_servers") +
+                extractTopLevelStringArray(custom, "tcp_stun_servers") +
+                extractTopLevelStringArray(custom, "stun_servers_v6")
+            ) {
+                val host = stun.substringBefore(':').trim()
+                if (host.isNotEmpty() && !host.isIpAddress()) {
+                    hosts.add(host)
+                }
+            }
+        } else {
+            uris.addAll(parseListEntries(DataStore.easytierPeers))
         }
         for (rawUri in uris) {
             val host = runCatching { URI(rawUri).host }.getOrNull()?.trim()
@@ -271,10 +317,34 @@ object EasyTierManager {
         return hosts.toList()
     }
 
-    private fun extractIpv4FromCustomToml(toml: String): String {
+    private fun topLevelSection(toml: String): String {
+        val sb = StringBuilder()
+        val tableHeaderRegex = Regex("""^\s*\[.+]\s*(#.*)?$""")
+        for (line in toml.lines()) {
+            if (tableHeaderRegex.matches(line)) break
+            sb.appendLine(line)
+        }
+        return sb.toString()
+    }
+
+    private fun extractTopLevelStringKey(toml: String, key: String): String {
         if (toml.isBlank()) return ""
-        val match = Regex("""(?m)^\s*ipv4\s*=\s*["']([^"']+)["']""").find(toml)
+        val header = topLevelSection(toml)
+        val match = Regex("""(?m)^\s*${Regex.escape(key)}\s*=\s*["']([^"']+)["']""").find(header)
         return match?.groupValues?.getOrNull(1)?.trim().orEmpty()
+    }
+
+    private fun extractTopLevelStringArray(toml: String, key: String): List<String> {
+        if (toml.isBlank()) return emptyList()
+        val header = topLevelSection(toml)
+        val arrayMatch = Regex(
+            """(?ms)^\s*${Regex.escape(key)}\s*=\s*\[(.*?)]"""
+        ).find(header) ?: return emptyList()
+        val body = arrayMatch.groupValues[1]
+            .lines()
+            .joinToString("\n") { it.substringBefore('#') }
+        val itemRegex = Regex("""["']([^"']+)["']""")
+        return itemRegex.findAll(body).map { it.groupValues[1].trim() }.filter { it.isNotEmpty() }.toList()
     }
 
     private fun parseListEntries(raw: String): List<String> {

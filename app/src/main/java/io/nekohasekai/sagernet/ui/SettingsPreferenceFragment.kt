@@ -267,7 +267,7 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat() {
             onPreferenceChangeListener = forceReloadListener
         }
         findPreference<EditTextPreference>("easytierCustomToml")!!.apply {
-            setOnBindEditTextListener(EditTextPreferenceModifiers.Hosts)
+            setOnBindEditTextListener(EditTextPreferenceModifiers.MultilineMonospace)
             onPreferenceChangeListener = forceReloadListener
         }
     }

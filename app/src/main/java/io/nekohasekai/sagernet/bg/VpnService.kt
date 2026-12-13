@@ -117,13 +117,24 @@ class VpnService : BaseVpnService(),
             if (ipv6Mode != IPv6Mode.DISABLE) {
                 builder.addRoute("2000::", 3)
             }
+            // Ensure Tailscale CGNAT CIDRs enter TUN even when bypassLan excludes 100.64.0.0/10.
+            if (DataStore.isTailscaleConfigured()) {
+                runCatching { builder.addRoute("100.64.0.0", 10) }
+                if (ipv6Mode != IPv6Mode.DISABLE) {
+                    runCatching { builder.addRoute("fd7a:115c:a1e0::", 48) }
+                }
+            }
             // Ensure EasyTier virtual/proxy CIDRs enter TUN even when bypassLan excludes RFC1918.
             if (DataStore.isEasyTierConfigured()) {
                 EasyTierManager.routeCidrs().forEach { cidr ->
                     val subnet = Subnet.fromString(cidr) ?: return@forEach
                     val isV6 = subnet.address.address.size == 16
                     if (!isV6 || ipv6Mode != IPv6Mode.DISABLE) {
-                        builder.addRoute(subnet.address.hostAddress!!, subnet.prefixSize)
+                        runCatching {
+                            builder.addRoute(subnet.address.hostAddress!!, subnet.prefixSize)
+                        }.onFailure {
+                            Logs.w("EasyTier: skipped invalid VPN route $cidr", it)
+                        }
                     }
                 }
             }

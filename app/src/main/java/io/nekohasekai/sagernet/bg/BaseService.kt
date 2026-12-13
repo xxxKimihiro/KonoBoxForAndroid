@@ -228,7 +228,25 @@ class BaseService {
         suspend fun startProcesses() {
             data.proxy!!.launch()
             if (DataStore.isEasyTierConfigured()) {
-                EasyTierManager.start(DataStore.vpnService)
+                try {
+                    withContext(Dispatchers.IO) {
+                        EasyTierManager.start(DataStore.vpnService)
+                    }
+                } catch (t: Throwable) {
+                    if (DataStore.isEasyTierOnly()) {
+                        throw t
+                    }
+                    // Isolate EasyTier failures so Proxy / Tailscale keep running.
+                    Logs.w("EasyTier failed to start; continuing without EasyTier", t)
+                    val ctx = this as Context
+                    runOnMainDispatcher {
+                        Toast.makeText(
+                            ctx,
+                            "EasyTier: ${t.readableMessage}",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
             }
         }
 
