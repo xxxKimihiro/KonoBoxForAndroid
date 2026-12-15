@@ -156,8 +156,17 @@ class VpnService : BaseVpnService(),
         val needBypassRootUid = workaroundSYSTEM || data.proxy!!.config.trafficMap.values.any {
             it[0].hysteriaBean?.protocol == HysteriaBean.PROTOCOL_FAKETCP
         }
+        // When EasyTier is configured with global (bypass Per-App Proxy) mode, let all apps enter
+        // TUN so EasyTier CIDRs are reachable globally; ConfigBuilder enforces Per-App Proxy for
+        // regular sing-box traffic via route.rules / dns.rules instead.
+        val delegatePerAppToCore = DataStore.isEasyTierConfigured() &&
+            DataStore.easytierBypassPerApp &&
+            proxyApps &&
+            !needBypassRootUid
 
-        if (proxyApps || needBypassRootUid) {
+        if (delegatePerAppToCore) {
+            Logs.d("EasyTier global mode: delegating per-app proxy filter to sing-box core")
+        } else if (proxyApps || needBypassRootUid) {
             val individual = mutableSetOf<String>()
             val allApps by lazy {
                 packageManager.getInstalledPackages(PackageManager.GET_PERMISSIONS).filter {

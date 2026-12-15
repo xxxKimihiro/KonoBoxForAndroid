@@ -949,6 +949,61 @@ fun buildConfig(
         // EasyTier：进程内 JNI (no_tun + 本地 SOCKS5 + VpnService.protect) 接入，
         // 共享 KonoBox 单 VPN 出口，把 EasyTier 虚拟网段与子网路由导向本地 SOCKS5。
         if (!forTest && !forExport && DataStore.isEasyTierConfigured()) {
+            // When EasyTier bypasses Per-App Proxy, VpnService lets all apps enter TUN so EasyTier
+            // CIDRs remain globally reachable; enforce Per-App Proxy here for non-EasyTier traffic
+            // right below the EasyTier CIDR rule (which is inserted at index 0 immediately after).
+            val hasHysteriaFakeTcp = trafficMap.values.any {
+                it[0].hysteriaBean?.protocol == HysteriaBean.PROTOCOL_FAKETCP
+            }
+            if (isVPN && DataStore.easytierBypassPerApp && DataStore.proxyApps && !hasHysteriaFakeTcp) {
+                val perAppPackages = DataStore.individual.split('\n')
+                    .map { it.trim() }
+                    .filter { it.isNotBlank() }
+                if (!DataStore.bypass) {
+                    // Allowlist mode: bypass TUN traffic from apps NOT in the allowlist.
+                    val allowed = (perAppPackages + SagerNet.application.packageName).distinct()
+                    route.rules.add(0, Rule().apply {
+                        type = "logical"
+                        _hack_config_map["mode"] = "and"
+                        _hack_config_map["rules"] = listOf(
+                            mapOf("inbound" to listOf("tun-in")),
+                            mapOf("package_name" to allowed, "invert" to true),
+                        )
+                        _hack_config_map["outbound"] = TAG_BYPASS
+                    })
+                    dns.rules.add(0, DNSRule().apply {
+                        type = "logical"
+                        _hack_config_map["mode"] = "and"
+                        _hack_config_map["rules"] = listOf(
+                            mapOf("inbound" to listOf("tun-in")),
+                            mapOf("package_name" to allowed, "invert" to true),
+                        )
+                        _hack_config_map["server"] = "dns-direct"
+                        if (directDnsStrategy.isNotEmpty()) {
+                            _hack_config_map["strategy"] = directDnsStrategy
+                        }
+                    })
+                } else {
+                    // Blocklist mode: bypass TUN traffic from apps IN the blocklist.
+                    val blocked = perAppPackages
+                        .filter { it != SagerNet.application.packageName }
+                        .distinct()
+                    if (blocked.isNotEmpty()) {
+                        route.rules.add(0, Rule_DefaultOptions().apply {
+                            inbound = listOf("tun-in")
+                            package_name = blocked
+                            outbound = TAG_BYPASS
+                        })
+                        dns.rules.add(0, DNSRule_DefaultOptions().apply {
+                            inbound = listOf("tun-in")
+                            package_name = blocked
+                            server = "dns-direct"
+                            applyDnsStrategy(directDnsStrategy)
+                        })
+                    }
+                }
+            }
+
             val etPort = EasyTierManager.ensureLocalPort()
             val etTag = EasyTierManager.OUTBOUND_TAG
             outbounds.add(Outbound_SocksOptions().apply {

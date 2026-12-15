@@ -213,6 +213,7 @@ object DataStore : OnPreferenceDataStoreChangeListener {
     var easytierRouteCidrs by configurationStore.string("easytierRouteCidrs")
     var easytierCustomToml by configurationStore.string("easytierCustomToml")
     var easytierOnlyMode by configurationStore.boolean(Key.EASYTIER_ONLY_MODE) { false }
+    var easytierBypassPerApp by configurationStore.boolean(Key.EASYTIER_BYPASS_PER_APP) { true }
 
     /** Runtime loopback port for EasyTier's built-in SOCKS5 portal. Not persisted. */
     @Volatile
