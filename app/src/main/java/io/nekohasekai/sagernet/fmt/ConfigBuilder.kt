@@ -979,7 +979,7 @@ fun buildConfig(
                             mapOf("package_name" to allowed, "invert" to true),
                         )
                         _hack_config_map["server"] = "dns-direct"
-                        if (directDnsStrategy.isNotEmpty()) {
+                        if (!directDnsStrategy.isNullOrBlank()) {
                             _hack_config_map["strategy"] = directDnsStrategy
                         }
                     })

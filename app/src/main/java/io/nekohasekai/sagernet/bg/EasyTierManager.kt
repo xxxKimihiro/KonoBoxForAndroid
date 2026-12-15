@@ -57,8 +57,8 @@ object EasyTierManager {
         }
     }
 
-    fun start(vpnService: VpnService?) = synchronized(lock) {
-        if (!DataStore.isEasyTierConfigured()) return
+    fun start(vpnService: VpnService?): Unit = synchronized(lock) {
+        if (!DataStore.isEasyTierConfigured()) return@synchronized
 
         if (!EasyTierJNI.isAvailable()) {
             val reason = EasyTierJNI.getLoadError()?.message ?: "libeasytier_android_jni.so not found"
