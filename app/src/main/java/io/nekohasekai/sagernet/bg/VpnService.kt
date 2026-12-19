@@ -159,10 +159,9 @@ class VpnService : BaseVpnService(),
         // When EasyTier is configured with global (bypass Per-App Proxy) mode, let all apps enter
         // TUN so EasyTier CIDRs are reachable globally; ConfigBuilder enforces Per-App Proxy for
         // regular sing-box traffic via route.rules / dns.rules instead.
-        val delegatePerAppToCore = DataStore.isEasyTierConfigured() &&
-            DataStore.easytierBypassPerApp &&
-            proxyApps &&
-            !needBypassRootUid
+        // Read the flag from ConfigBuildResult so custom full configs (TYPE_CONFIG) that skip
+        // ConfigBuilder rule injection never drop Android-level Per-App Proxy filtering.
+        val delegatePerAppToCore = data.proxy!!.config.delegatePerAppToCore && !needBypassRootUid
 
         if (delegatePerAppToCore) {
             Logs.d("EasyTier global mode: delegating per-app proxy filter to sing-box core")

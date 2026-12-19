@@ -1,5 +1,6 @@
 package io.nekohasekai.sagernet.fmt
 
+import android.os.Process
 import android.widget.Toast
 import io.nekohasekai.sagernet.*
 import io.nekohasekai.sagernet.bg.EasyTierManager
@@ -69,6 +70,11 @@ class ConfigBuildResult(
      */
     val wifiDirectHotSwitch: Boolean = false,
     val wifiDirectProxyTag: String = "",
+    /**
+     * Whether core-level Per-App Proxy rules were emitted for EasyTier global mode,
+     * so [VpnService] should let all apps enter TUN and disable VPN HTTP proxy.
+     */
+    val delegatePerAppToCore: Boolean = false,
 ) {
     data class IndexEntity(var chain: LinkedHashMap<Int, ProxyEntity>)
     data class OrderFallbackGroup(val groupTag: String, val memberTags: List<String>)
@@ -179,6 +185,7 @@ fun buildConfig(
     val ipv6Mode = if (forTest) IPv6Mode.ENABLE else DataStore.ipv6Mode
     var wifiDirectHotSwitch = false
     var wifiDirectProxyTag = ""
+    var delegatePerAppToCore = false
 
     fun genDomainStrategy(noAsIs: Boolean): String {
         return when {
@@ -953,21 +960,27 @@ fun buildConfig(
             // CIDRs remain globally reachable; enforce Per-App Proxy here for non-EasyTier traffic
             // right below the EasyTier CIDR rule (which is inserted at index 0 immediately after).
             val hasHysteriaFakeTcp = trafficMap.values.any {
-                it[0].hysteriaBean?.protocol == HysteriaBean.PROTOCOL_FAKETCP
+                it.firstOrNull()?.hysteriaBean?.protocol == HysteriaBean.PROTOCOL_FAKETCP
             }
             if (isVPN && DataStore.easytierBypassPerApp && DataStore.proxyApps && !hasHysteriaFakeTcp) {
-                val perAppPackages = DataStore.individual.split('\n')
+                delegatePerAppToCore = true
+                PackageCache.awaitLoadSync()
+                val selfUid = Process.myUid()
+                val perAppUids = DataStore.individual.split('\n')
                     .map { it.trim() }
                     .filter { it.isNotBlank() }
+                    .mapNotNull { PackageCache[it] }
                 if (!DataStore.bypass) {
                     // Allowlist mode: bypass TUN traffic from apps NOT in the allowlist.
-                    val allowed = (perAppPackages + SagerNet.application.packageName).distinct()
+                    // Match by user_id instead of package_name so shared-UID packages (e.g. GMS,
+                    // uid 1000 system apps) aren't dropped by single-package PackageNameByUid lookup.
+                    val allowedUids = (perAppUids + selfUid).distinct()
                     route.rules.add(0, Rule().apply {
                         type = "logical"
                         _hack_config_map["mode"] = "and"
                         _hack_config_map["rules"] = listOf(
                             mapOf("inbound" to listOf("tun-in")),
-                            mapOf("package_name" to allowed, "invert" to true),
+                            mapOf("user_id" to allowedUids, "invert" to true),
                         )
                         _hack_config_map["outbound"] = TAG_BYPASS
                     })
@@ -976,7 +989,7 @@ fun buildConfig(
                         _hack_config_map["mode"] = "and"
                         _hack_config_map["rules"] = listOf(
                             mapOf("inbound" to listOf("tun-in")),
-                            mapOf("package_name" to allowed, "invert" to true),
+                            mapOf("user_id" to allowedUids, "invert" to true),
                         )
                         _hack_config_map["server"] = "dns-direct"
                         if (!directDnsStrategy.isNullOrBlank()) {
@@ -985,18 +998,18 @@ fun buildConfig(
                     })
                 } else {
                     // Blocklist mode: bypass TUN traffic from apps IN the blocklist.
-                    val blocked = perAppPackages
-                        .filter { it != SagerNet.application.packageName }
+                    val blockedUids = perAppUids
+                        .filter { it != selfUid }
                         .distinct()
-                    if (blocked.isNotEmpty()) {
+                    if (blockedUids.isNotEmpty()) {
                         route.rules.add(0, Rule_DefaultOptions().apply {
                             inbound = listOf("tun-in")
-                            package_name = blocked
+                            user_id = blockedUids
                             outbound = TAG_BYPASS
                         })
                         dns.rules.add(0, DNSRule_DefaultOptions().apply {
                             inbound = listOf("tun-in")
-                            package_name = blocked
+                            user_id = blockedUids
                             server = "dns-direct"
                             applyDnsStrategy(directDnsStrategy)
                         })
@@ -1114,6 +1127,7 @@ fun buildConfig(
             orderFallbackGroups.toList(),
             wifiDirectHotSwitch,
             wifiDirectProxyTag,
+            delegatePerAppToCore,
         )
     }
 
