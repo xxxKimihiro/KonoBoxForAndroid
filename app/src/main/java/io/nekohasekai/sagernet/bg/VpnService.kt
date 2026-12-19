@@ -156,8 +156,16 @@ class VpnService : BaseVpnService(),
         val needBypassRootUid = workaroundSYSTEM || data.proxy!!.config.trafficMap.values.any {
             it[0].hysteriaBean?.protocol == HysteriaBean.PROTOCOL_FAKETCP
         }
+        // When EasyTier is configured with global (bypass Per-App Proxy) mode, let all apps enter
+        // TUN so EasyTier CIDRs are reachable globally; ConfigBuilder enforces Per-App Proxy for
+        // regular sing-box traffic via route.rules / dns.rules instead.
+        // Read the flag from ConfigBuildResult so custom full configs (TYPE_CONFIG) that skip
+        // ConfigBuilder rule injection never drop Android-level Per-App Proxy filtering.
+        val delegatePerAppToCore = data.proxy!!.config.delegatePerAppToCore && !needBypassRootUid
 
-        if (proxyApps || needBypassRootUid) {
+        if (delegatePerAppToCore) {
+            Logs.d("EasyTier global mode: delegating per-app proxy filter to sing-box core")
+        } else if (proxyApps || needBypassRootUid) {
             val individual = mutableSetOf<String>()
             val allApps by lazy {
                 packageManager.getInstalledPackages(PackageManager.GET_PERMISSIONS).filter {
@@ -210,7 +218,9 @@ class VpnService : BaseVpnService(),
             }
         }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && DataStore.appendHttpProxy) {
+        // In EasyTier global mode every app is in the VPN; a VPN HTTP proxy would route
+        // non-allowlisted apps through mixed-in and skip the tun-in Per-App filter.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && DataStore.appendHttpProxy && !delegatePerAppToCore) {
             builder.setHttpProxy(ProxyInfo.buildDirectProxy(LOCALHOST, DataStore.mixedPort))
         }
 

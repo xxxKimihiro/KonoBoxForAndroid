@@ -8,6 +8,8 @@ import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.ktx.Logs
 import io.nekohasekai.sagernet.ktx.isIpAddress
 import io.nekohasekai.sagernet.utils.Subnet
+import org.json.JSONArray
+import org.json.JSONObject
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.URI
@@ -28,6 +30,9 @@ object EasyTierManager {
 
     @Volatile
     private var running = false
+
+    @Volatile
+    private var lastError: String? = null
 
     /**
      * Ensures a free local loopback port is assigned for EasyTier's SOCKS5 portal
@@ -52,12 +57,14 @@ object EasyTierManager {
         }
     }
 
-    fun start(vpnService: VpnService?) = synchronized(lock) {
-        if (!DataStore.isEasyTierConfigured()) return
+    fun start(vpnService: VpnService?): Unit = synchronized(lock) {
+        if (!DataStore.isEasyTierConfigured()) return@synchronized
 
         if (!EasyTierJNI.isAvailable()) {
             val reason = EasyTierJNI.getLoadError()?.message ?: "libeasytier_android_jni.so not found"
-            throw IllegalStateException("EasyTier native library unavailable: $reason")
+            val msg = "EasyTier native library unavailable: $reason"
+            lastError = msg
+            throw IllegalStateException(msg)
         }
 
         // Stop any stale instance first, keeping the port already baked into sing-box.
@@ -86,13 +93,16 @@ object EasyTierManager {
                 throw IllegalStateException(err)
             }
             running = true
+            lastError = null
             val routes = routeCidrs()
             val msg = "EasyTier started (instance=$INSTANCE_NAME, socks5=0.0.0.0:$port, " +
                 "routes=$routes, bypassLan=${DataStore.bypassLan}, " +
-                "proxyApps=${DataStore.proxyApps}, bypass=${DataStore.bypass})"
+                "proxyApps=${DataStore.proxyApps}, bypass=${DataStore.bypass}, " +
+                "bypassPerApp=${DataStore.easytierBypassPerApp})"
             Logs.i(msg)
             Log.i("EasyTierManager", msg)
         } catch (t: Throwable) {
+            lastError = t.message ?: t.javaClass.simpleName
             Log.e("EasyTierManager", "EasyTier failed to start", t)
             runCatching { EasyTierJNI.stopAllInstances() }
             runCatching { EasyTierJNI.setSocketProtector(null) }
@@ -119,7 +129,50 @@ object EasyTierManager {
         }
         runCatching { EasyTierJNI.setSocketProtector(null) }
         running = false
-        if (resetPort) DataStore.easytierSocksPort = 0
+        if (resetPort) {
+            lastError = null
+            DataStore.easytierSocksPort = 0
+        }
+    }
+
+    fun configuredNetworkName(): String {
+        val custom = DataStore.easytierCustomToml.removePrefix("\uFEFF").trim()
+        if (custom.isNotEmpty()) {
+            val match = Regex("""(?m)^\s*network_name\s*=\s*["']([^"']+)["']""").find(custom)
+            if (match != null) return match.groupValues[1].trim()
+        }
+        return DataStore.easytierNetworkName.trim()
+    }
+
+    /**
+     * Collects a JSON status snapshot from the in-process EasyTier instance for the UI
+     * (bridged across processes via ISagerNetService.getEasyTierStatusJson).
+     */
+    fun collectStatusJson(): String = synchronized(lock) {
+        val root = JSONObject()
+        val configured = DataStore.isEasyTierConfigured()
+        val jniAvailable = EasyTierJNI.isAvailable()
+        root.put("configured", configured)
+        root.put("running", running)
+        root.put("jniAvailable", jniAvailable)
+        root.put("instanceName", INSTANCE_NAME)
+        root.put("networkName", configuredNetworkName())
+        root.put("socksPort", DataStore.easytierSocksPort)
+        root.put("bypassPerApp", DataStore.easytierBypassPerApp)
+        root.put("routes", JSONArray(routeCidrs()))
+        lastError?.let { root.put("lastError", it) }
+
+        if (running && jniAvailable) {
+            val raw = runCatching { EasyTierJNI.collectNetworkInfos(16) }
+                .onFailure { Log.w("EasyTierManager", "collectNetworkInfos failed", it) }
+                .getOrNull()
+            if (!raw.isNullOrBlank()) {
+                runCatching { JSONObject(raw) }
+                    .onSuccess { root.put("rawInfos", it) }
+                    .onFailure { Log.w("EasyTierManager", "Failed to parse collectNetworkInfos JSON", it) }
+            }
+        }
+        root.toString()
     }
 
     fun buildToml(socksPort: Int): String {
