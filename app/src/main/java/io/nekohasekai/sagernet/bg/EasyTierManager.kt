@@ -62,7 +62,9 @@ object EasyTierManager {
 
         if (!EasyTierJNI.isAvailable()) {
             val reason = EasyTierJNI.getLoadError()?.message ?: "libeasytier_android_jni.so not found"
-            throw IllegalStateException("EasyTier native library unavailable: $reason")
+            val msg = "EasyTier native library unavailable: $reason"
+            lastError = msg
+            throw IllegalStateException(msg)
         }
 
         // Stop any stale instance first, keeping the port already baked into sing-box.
@@ -146,7 +148,7 @@ object EasyTierManager {
      * Collects a JSON status snapshot from the in-process EasyTier instance for the UI
      * (bridged across processes via ISagerNetService.getEasyTierStatusJson).
      */
-    fun collectStatusJson(): String {
+    fun collectStatusJson(): String = synchronized(lock) {
         val root = JSONObject()
         val configured = DataStore.isEasyTierConfigured()
         val jniAvailable = EasyTierJNI.isAvailable()
@@ -170,7 +172,7 @@ object EasyTierManager {
                     .onFailure { Log.w("EasyTierManager", "Failed to parse collectNetworkInfos JSON", it) }
             }
         }
-        return root.toString()
+        root.toString()
     }
 
     fun buildToml(socksPort: Int): String {

@@ -108,14 +108,7 @@ class EasyTierFragment : ToolbarFragment(R.layout.layout_easytier),
     }
 
     private fun refreshOnce() {
-        runOnDefaultDispatcher {
-            val snapshot = fetchStatusSnapshot()
-            onMainDispatcher {
-                if (_binding != null && isAdded) {
-                    renderSnapshot(snapshot)
-                }
-            }
-        }
+        startAutoRefresh()
     }
 
     private fun fetchStatusSnapshot(): EasyTierUiSnapshot {
@@ -375,7 +368,6 @@ class EasyTierFragment : ToolbarFragment(R.layout.layout_easytier),
         var tunnelType = ""
         var latencyMs: Double? = null
         var lossRate = 0.0
-        var hasDirectConn = false
 
         val conns = peer?.optJSONArray("conns")
         if (conns != null && conns.length() > 0) {
@@ -383,7 +375,6 @@ class EasyTierFragment : ToolbarFragment(R.layout.layout_easytier),
             for (i in 0 until conns.length()) {
                 val conn = conns.optJSONObject(i) ?: continue
                 if (conn.optBoolean("is_closed", false)) continue
-                hasDirectConn = true
                 val stats = conn.optJSONObject("stats")
                 val latUs = stats?.optLong("latency_us", 0L) ?: 0L
                 val tType = conn.optJSONObject("tunnel")?.optString("tunnel_type", "") ?: ""
@@ -406,7 +397,6 @@ class EasyTierFragment : ToolbarFragment(R.layout.layout_easytier),
 
         val connType = when {
             isPublicServer -> ConnType.SERVER
-            cost == 1 && hasDirectConn -> ConnType.P2P
             cost == 1 -> ConnType.P2P
             else -> ConnType.RELAY
         }
@@ -475,6 +465,7 @@ class EasyTierFragment : ToolbarFragment(R.layout.layout_easytier),
         private var items: List<PeerItem> = emptyList()
 
         fun submitList(newItems: List<PeerItem>) {
+            if (items == newItems) return
             items = newItems
             notifyDataSetChanged()
         }
