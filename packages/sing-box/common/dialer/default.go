@@ -335,7 +335,7 @@ func (d *DefaultDialer) DialParallelNetwork(ctx context.Context, network string,
 	if len(destinationAddresses) == 0 {
 		destinationAddresses = []netip.Addr{destination.Addr}
 	}
-	if d.networkStrategy == nil || !d.canUseNetworkStrategy.Load() {
+	if DoNotSelectInterface || d.networkStrategy == nil || !d.canUseNetworkStrategy.Load() {
 		strategy = nil
 	} else if strategy == nil {
 		strategy = d.networkStrategy
@@ -438,7 +438,7 @@ func (d *DefaultDialer) ListenSerialNetworkPacket(ctx context.Context, destinati
 }
 
 func (d *DefaultDialer) listenSerialInterfacePacket(ctx context.Context, destination M.Socksaddr, strategy *C.NetworkStrategy) (net.PacketConn, error) {
-	if d.networkStrategy == nil || !d.canUseNetworkStrategy.Load() {
+	if DoNotSelectInterface || d.networkStrategy == nil || !d.canUseNetworkStrategy.Load() {
 		strategy = nil
 	} else if strategy == nil {
 		strategy = d.networkStrategy
