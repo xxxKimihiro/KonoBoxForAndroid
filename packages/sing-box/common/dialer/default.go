@@ -408,7 +408,7 @@ func (d *DefaultDialer) ListenPacket(ctx context.Context, destination M.Socksadd
 }
 
 func (d *DefaultDialer) ICMPControl() control.Func {
-	if d.networkStrategy == nil || d.defaultNetworkStrategy && len(d.networkType) == 0 {
+	if DoNotSelectInterface || d.networkStrategy == nil || d.defaultNetworkStrategy && len(d.networkType) == 0 {
 		return d.dialer4.Control
 	}
 	interfaceControl := d.serialInterfaceControl(*d.networkStrategy)
