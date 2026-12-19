@@ -219,7 +219,9 @@ class VpnService : BaseVpnService(),
             }
         }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && DataStore.appendHttpProxy) {
+        // In EasyTier global mode every app is in the VPN; a VPN HTTP proxy would route
+        // non-allowlisted apps through mixed-in and skip the tun-in Per-App filter.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && DataStore.appendHttpProxy && !delegatePerAppToCore) {
             builder.setHttpProxy(ProxyInfo.buildDirectProxy(LOCALHOST, DataStore.mixedPort))
         }
 
