@@ -157,7 +157,11 @@ class EasyTierFragment : ToolbarFragment(R.layout.layout_easytier),
         binding.localHostname.isVisible = hostParts.isNotEmpty()
 
         binding.natType.text = s.natType.ifBlank { "--" }
-        binding.socksInfo.text = if (s.socksPort > 0) "127.0.0.1:${s.socksPort}" else "--"
+        binding.socksInfo.text = when {
+            s.portalPort > 0 -> "WG 127.0.0.1:${s.portalPort}"
+            s.socksPort > 0 -> "127.0.0.1:${s.socksPort}"
+            else -> "--"
+        }
 
         binding.scopeInfo.text = if (s.bypassPerApp) {
             getString(R.string.easytier_scope_global)
@@ -198,6 +202,7 @@ class EasyTierFragment : ToolbarFragment(R.layout.layout_easytier),
         val localVersion: String,
         val natType: String,
         val socksPort: Int,
+        val portalPort: Int,
         val bypassPerApp: Boolean,
         val routes: List<String>,
         val errorMessage: String?,
@@ -236,6 +241,7 @@ class EasyTierFragment : ToolbarFragment(R.layout.layout_easytier),
                 localVersion = "",
                 natType = "",
                 socksPort = 0,
+                portalPort = 0,
                 bypassPerApp = fallbackBypassPerApp,
                 routes = fallbackRoutes,
                 errorMessage = null,
@@ -253,6 +259,7 @@ class EasyTierFragment : ToolbarFragment(R.layout.layout_easytier),
             localVersion = "",
             natType = "",
             socksPort = 0,
+            portalPort = 0,
             bypassPerApp = fallbackBypassPerApp,
             routes = fallbackRoutes,
             errorMessage = null,
@@ -264,6 +271,9 @@ class EasyTierFragment : ToolbarFragment(R.layout.layout_easytier),
         val instanceName = root.optString("instanceName", EasyTierManager.INSTANCE_NAME)
         val networkName = root.optString("networkName", fallbackNetwork)
         val socksPort = root.optInt("socksPort", 0)
+        val portalPort = root.optInt("portalPort", 0)
+        val portalVirtualIp = root.optString("portalVirtualIp", "")
+        val portalVirtualIpHost = portalVirtualIp.substringBefore('/')
         val bypassPerApp = root.optBoolean("bypassPerApp", fallbackBypassPerApp)
         val routes = jsonArrayToStrings(root.optJSONArray("routes")).ifEmpty { fallbackRoutes }
         var errorMessage = root.optString("lastError").takeIf { it.isNotBlank() }
@@ -290,11 +300,13 @@ class EasyTierFragment : ToolbarFragment(R.layout.layout_easytier),
 
             val myNode = instObj.optJSONObject("my_node_info")
             if (myNode != null) {
-                localIpCidr = formatIpv4Inet(myNode.opt("virtual_ipv4"))
+                localIpCidr = formatIpv4Inet(myNode.opt("virtual_ipv4")).ifBlank { portalVirtualIp }
                 localHostname = myNode.optString("hostname", "")
                 localVersion = myNode.optString("version", "")
                 myPeerId = myNode.optLong("peer_id", -1L)
                 natType = formatNatType(myNode.optJSONObject("stun_info")?.opt("udp_nat_type"))
+            } else if (portalVirtualIp.isNotBlank()) {
+                localIpCidr = portalVirtualIp
             }
 
             val pairsArr = instObj.optJSONArray("peer_route_pairs")
@@ -303,7 +315,7 @@ class EasyTierFragment : ToolbarFragment(R.layout.layout_easytier),
                     val pair = pairsArr.optJSONObject(i) ?: continue
                     val route = pair.optJSONObject("route")
                     val peer = pair.optJSONObject("peer")
-                    parsePeerItem(route, peer, myPeerId)?.let { peers.add(it) }
+                    parsePeerItem(route, peer, myPeerId, portalVirtualIpHost)?.let { peers.add(it) }
                 }
             } else {
                 val routesArr = instObj.optJSONArray("routes")
@@ -319,7 +331,7 @@ class EasyTierFragment : ToolbarFragment(R.layout.layout_easytier),
                     for (i in 0 until routesArr.length()) {
                         val r = routesArr.optJSONObject(i) ?: continue
                         val pid = r.optLong("peer_id", -1L)
-                        parsePeerItem(r, peerById[pid], myPeerId)?.let { peers.add(it) }
+                        parsePeerItem(r, peerById[pid], myPeerId, portalVirtualIpHost)?.let { peers.add(it) }
                     }
                 }
             }
@@ -342,6 +354,7 @@ class EasyTierFragment : ToolbarFragment(R.layout.layout_easytier),
             localVersion = localVersion,
             natType = natType,
             socksPort = socksPort,
+            portalPort = portalPort,
             bypassPerApp = bypassPerApp,
             routes = routes,
             errorMessage = errorMessage,
@@ -349,7 +362,12 @@ class EasyTierFragment : ToolbarFragment(R.layout.layout_easytier),
         )
     }
 
-    private fun parsePeerItem(route: JSONObject?, peer: JSONObject?, myPeerId: Long): PeerItem? {
+    private fun parsePeerItem(
+        route: JSONObject?,
+        peer: JSONObject?,
+        myPeerId: Long,
+        localPortalIp: String = "",
+    ): PeerItem? {
         val peerId = route?.optLong("peer_id", -1L)?.takeIf { it >= 0L }
             ?: peer?.optLong("peer_id", -1L)?.takeIf { it >= 0L }
             ?: return null
@@ -393,6 +411,10 @@ class EasyTierFragment : ToolbarFragment(R.layout.layout_easytier),
         if (latencyMs == null) {
             val pathLat = route?.optInt("path_latency", 0) ?: 0
             if (pathLat > 0) latencyMs = pathLat.toDouble()
+        }
+
+        if (localPortalIp.isNotBlank() && ipv4 == localPortalIp && tunnelType == "ring") {
+            return null
         }
 
         val connType = when {

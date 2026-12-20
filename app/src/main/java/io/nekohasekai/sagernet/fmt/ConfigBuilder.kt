@@ -1029,21 +1029,49 @@ fun buildConfig(
                 }
             }
 
-            val etPort = EasyTierManager.ensureLocalPort()
             val etTag = EasyTierManager.OUTBOUND_TAG
-            outbounds.add(Outbound_SocksOptions().apply {
-                type = "socks"
-                tag = etTag
-                server = LOCALHOST
-                server_port = etPort
-                version = "5"
-            })
             val etCidrs = EasyTierManager.routeCidrs()
-            if (etCidrs.isNotEmpty()) {
-                route.rules.add(0, Rule_DefaultOptions().apply {
-                    ip_cidr = etCidrs
-                    outbound = etTag
+            val etPortal = EasyTierManager.ensureWireGuardPortal()
+            if (etPortal != null) {
+                // Prefer EasyTier's native WireGuard VPN portal over its TCP-only SOCKS5 gateway:
+                // sing-box's WireGuard endpoint implements FlowOutbound (PreMatchFlow), forwarding
+                // raw L3 TCP/UDP/ICMP directly from tun-in before gVisor's endpoint_independent UDP NAT.
+                val etIpv4Cidrs = etCidrs.filter { !it.contains(':') }
+                endpoints.add(Endpoint_WireGuardOptions().apply {
+                    type = "wireguard"
+                    tag = etTag
+                    address = listOf(etPortal.clientAddress)
+                    private_key = etPortal.clientPrivateKey
+                    mtu = 1360
+                    peers = listOf(Endpoint_WireGuardPeer().apply {
+                        address = LOCALHOST
+                        port = etPortal.listenPort
+                        public_key = etPortal.serverPublicKey
+                        allowed_ips = etIpv4Cidrs.ifEmpty { listOf("0.0.0.0/0") }
+                        persistent_keepalive_interval = 25
+                    })
                 })
+                if (etIpv4Cidrs.isNotEmpty()) {
+                    route.rules.add(0, Rule_DefaultOptions().apply {
+                        ip_cidr = etIpv4Cidrs
+                        outbound = etTag
+                    })
+                }
+            } else {
+                val etPort = EasyTierManager.ensureLocalPort()
+                outbounds.add(Outbound_SocksOptions().apply {
+                    type = "socks"
+                    tag = etTag
+                    server = LOCALHOST
+                    server_port = etPort
+                    version = "5"
+                })
+                if (etCidrs.isNotEmpty()) {
+                    route.rules.add(0, Rule_DefaultOptions().apply {
+                        ip_cidr = etCidrs
+                        outbound = etTag
+                    })
+                }
             }
             val etPeerHosts = EasyTierManager.peerHostnames()
             if (etPeerHosts.isNotEmpty()) {

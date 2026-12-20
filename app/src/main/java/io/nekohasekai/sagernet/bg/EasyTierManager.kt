@@ -1,6 +1,7 @@
 package io.nekohasekai.sagernet.bg
 
 import android.os.Build
+import android.util.Base64
 import android.util.Log
 import com.easytier.jni.EasyTierJNI
 import com.easytier.jni.SocketProtector
@@ -10,9 +11,15 @@ import io.nekohasekai.sagernet.ktx.isIpAddress
 import io.nekohasekai.sagernet.utils.Subnet
 import org.json.JSONArray
 import org.json.JSONObject
+import java.math.BigInteger
+import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.URI
+import java.nio.ByteBuffer
+import java.security.SecureRandom
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 
 /**
  * Manages the embedded EasyTier native instance (Plan B: in-process JNI with
@@ -26,6 +33,16 @@ object EasyTierManager {
     const val DEFAULT_VIRTUAL_CIDR = "10.144.144.0/24"
     const val DEFAULT_PEER = "tcp://public.easytier.top:11010"
 
+    data class WireGuardPortalParams(
+        val listenPort: Int,
+        val virtualIpCidr: String,
+        val clientAddress: String,
+        val serverPrivateKey: String,
+        val serverPublicKey: String,
+        val clientPrivateKey: String,
+        val clientName: String,
+    )
+
     private val lock = Any()
 
     @Volatile
@@ -34,9 +51,88 @@ object EasyTierManager {
     @Volatile
     private var lastError: String? = null
 
+    private var portalParams: WireGuardPortalParams? = null
+
+    /**
+     * Ensures a local WireGuard VPN portal configuration for EasyTier when a static
+     * IPv4 CIDR and non-empty network_secret are configured (and custom TOML doesn't
+     * already declare its own [vpn_portal_config]).
+     *
+     * EasyTier's built-in SOCKS5 gateway only forwards TCP (allow_udp = false); using
+     * its native WireGuard portal + sing-box's WireGuard FlowOutbound endpoint gives
+     * full L3 TCP/UDP/ICMP access (e.g. Parsec, Moonlight streaming) without colliding
+     * with TUN's endpoint_independent UDP NAT table.
+     */
+    fun ensureWireGuardPortal(): WireGuardPortalParams? = synchronized(lock) {
+        val custom = DataStore.easytierCustomToml.removePrefix("\uFEFF").trim()
+        if (custom.isNotEmpty() && hasCustomVpnPortalSection(custom)) {
+            portalParams = null
+            return@synchronized null
+        }
+
+        val secret = if (custom.isNotEmpty()) {
+            extractNetworkSecret(custom)
+        } else {
+            DataStore.easytierNetworkSecret.trim()
+        }
+        if (secret.isEmpty()) {
+            portalParams = null
+            return@synchronized null
+        }
+
+        val rawIpv4 = if (custom.isNotEmpty()) {
+            extractTopLevelStringKey(custom, "ipv4")
+        } else {
+            DataStore.easytierIpv4.trim()
+        }
+        val validated = validatePortalIpv4(rawIpv4)
+        if (validated == null) {
+            portalParams = null
+            return@synchronized null
+        }
+        val (virtualIpCidr, clientAddress) = validated
+
+        val rawHostname = if (custom.isNotEmpty()) {
+            extractTopLevelStringKey(custom, "hostname")
+        } else {
+            DataStore.easytierHostname.trim()
+        }
+        val clientName = sanitizePortalClientName(rawHostname)
+
+        val existing = portalParams
+        if (existing != null &&
+            existing.virtualIpCidr == virtualIpCidr &&
+            existing.clientName == clientName
+        ) {
+            return@synchronized existing
+        }
+
+        val listenPort = allocateFreeUdpPort()
+        val serverPrivBytes = ByteArray(32).also { SecureRandom().nextBytes(it) }
+        // Clamp once up-front so serverPrivBytes is both the exact HKDF master key
+        // and the clamped X25519 scalar used by EasyTier's boringtun StaticSecret.
+        serverPrivBytes[0] = (serverPrivBytes[0].toInt() and 248).toByte()
+        serverPrivBytes[31] = ((serverPrivBytes[31].toInt() and 127) or 64).toByte()
+        val serverPubBytes = x25519BasePoint(serverPrivBytes)
+        val clientPrivBytes = deriveEasyTierPortalClientKey(serverPrivBytes, clientName)
+
+        val created = WireGuardPortalParams(
+            listenPort = listenPort,
+            virtualIpCidr = virtualIpCidr,
+            clientAddress = clientAddress,
+            serverPrivateKey = Base64.encodeToString(serverPrivBytes, Base64.NO_WRAP),
+            serverPublicKey = Base64.encodeToString(serverPubBytes, Base64.NO_WRAP),
+            clientPrivateKey = Base64.encodeToString(clientPrivBytes, Base64.NO_WRAP),
+            clientName = clientName,
+        )
+        portalParams = created
+        created
+    }
+
     /**
      * Ensures a free local loopback port is assigned for EasyTier's SOCKS5 portal
-     * before sing-box config generation.
+     * before sing-box config generation (used as fallback when WireGuard portal
+     * cannot be enabled, e.g. DHCP mode or empty network secret).
      */
     fun ensureLocalPort(): Int = synchronized(lock) {
         val current = DataStore.easytierSocksPort
@@ -57,6 +153,15 @@ object EasyTierManager {
         }
     }
 
+    private fun allocateFreeUdpPort(): Int {
+        return try {
+            DatagramSocket(0).use { it.localPort }
+        } catch (e: Exception) {
+            Logs.w("EasyTier: failed to allocate dynamic UDP port, falling back to 51821", e)
+            51821
+        }
+    }
+
     fun start(vpnService: VpnService?): Unit = synchronized(lock) {
         if (!DataStore.isEasyTierConfigured()) return@synchronized
 
@@ -67,11 +172,12 @@ object EasyTierManager {
             throw IllegalStateException(msg)
         }
 
-        // Stop any stale instance first, keeping the port already baked into sing-box.
+        // Stop any stale instance first, keeping ports/keys already baked into sing-box.
         stopLocked(resetPort = false)
 
-        val port = ensureLocalPort()
-        val toml = buildToml(port)
+        val portal = ensureWireGuardPortal()
+        val socksPort = if (portal == null) ensureLocalPort() else 0
+        val toml = buildToml(socksPort, portal)
 
         if (vpnService != null) {
             EasyTierJNI.setSocketProtector(SocketProtector { fd ->
@@ -95,7 +201,12 @@ object EasyTierManager {
             running = true
             lastError = null
             val routes = routeCidrs()
-            val msg = "EasyTier started (instance=$INSTANCE_NAME, socks5=0.0.0.0:$port, " +
+            val transportDesc = if (portal != null) {
+                "wireguard-portal=0.0.0.0:${portal.listenPort}(client=${portal.clientName}@${portal.virtualIpCidr})"
+            } else {
+                "socks5=0.0.0.0:$socksPort"
+            }
+            val msg = "EasyTier started (instance=$INSTANCE_NAME, $transportDesc, " +
                 "routes=$routes, bypassLan=${DataStore.bypassLan}, " +
                 "proxyApps=${DataStore.proxyApps}, bypass=${DataStore.bypass}, " +
                 "bypassPerApp=${DataStore.easytierBypassPerApp})"
@@ -118,7 +229,10 @@ object EasyTierManager {
     private fun stopLocked(resetPort: Boolean = true) {
         if (!EasyTierJNI.isAvailable()) {
             running = false
-            if (resetPort) DataStore.easytierSocksPort = 0
+            if (resetPort) {
+                portalParams = null
+                DataStore.easytierSocksPort = 0
+            }
             return
         }
         if (running) {
@@ -131,6 +245,7 @@ object EasyTierManager {
         running = false
         if (resetPort) {
             lastError = null
+            portalParams = null
             DataStore.easytierSocksPort = 0
         }
     }
@@ -158,6 +273,11 @@ object EasyTierManager {
         root.put("instanceName", INSTANCE_NAME)
         root.put("networkName", configuredNetworkName())
         root.put("socksPort", DataStore.easytierSocksPort)
+        portalParams?.let {
+            root.put("transport", "wireguard")
+            root.put("portalPort", it.listenPort)
+            root.put("portalVirtualIp", it.virtualIpCidr)
+        } ?: root.put("transport", "socks5")
         root.put("bypassPerApp", DataStore.easytierBypassPerApp)
         root.put("routes", JSONArray(routeCidrs()))
         lastError?.let { root.put("lastError", it) }
@@ -175,10 +295,10 @@ object EasyTierManager {
         root.toString()
     }
 
-    fun buildToml(socksPort: Int): String {
+    fun buildToml(socksPort: Int, portal: WireGuardPortalParams? = null): String {
         val custom = DataStore.easytierCustomToml.trim()
         if (custom.isNotEmpty()) {
-            return normalizeCustomToml(custom, socksPort)
+            return normalizeCustomToml(custom, socksPort, portal)
         }
 
         val sb = StringBuilder()
@@ -190,20 +310,28 @@ object EasyTierManager {
         }
         sb.appendLine("hostname = \"${escapeToml(hostname)}\"")
 
-        val ipv4 = DataStore.easytierIpv4.trim()
-        if (ipv4.isNotEmpty()) {
-            val formattedIpv4 = if (ipv4.contains('/')) ipv4 else "$ipv4/24"
-            sb.appendLine("ipv4 = \"${escapeToml(formattedIpv4)}\"")
+        if (portal != null) {
+            // Virtual IP is owned by the attached WireGuard portal client; keep the host node
+            // without a virtual IP so EasyTier's portal validation accepts the client address.
             sb.appendLine("dhcp = false")
         } else {
-            sb.appendLine("dhcp = true")
+            val ipv4 = DataStore.easytierIpv4.trim()
+            if (ipv4.isNotEmpty()) {
+                val formattedIpv4 = if (ipv4.contains('/')) ipv4 else "$ipv4/24"
+                sb.appendLine("ipv4 = \"${escapeToml(formattedIpv4)}\"")
+                sb.appendLine("dhcp = false")
+            } else {
+                sb.appendLine("dhcp = true")
+            }
         }
 
         sb.appendLine("listeners = []")
-        // Bind wildcard 0.0.0.0 instead of 127.0.0.1: EasyTier's setup_socket2_ext() resolves
-        // non-unspecified bind IPs to an interface ("lo") and invokes setsockopt(SO_BINDTODEVICE),
-        // which fails with EPERM (os error 1) on non-root Android. sing-box still connects via 127.0.0.1.
-        sb.appendLine("socks5_proxy = \"socks5://0.0.0.0:$socksPort\"")
+        if (portal == null && socksPort > 0) {
+            // Bind wildcard 0.0.0.0 instead of 127.0.0.1: EasyTier's setup_socket2_ext() resolves
+            // non-unspecified bind IPs to an interface ("lo") and invokes setsockopt(SO_BINDTODEVICE),
+            // which fails with EPERM (os error 1) on non-root Android. sing-box still connects via 127.0.0.1.
+            sb.appendLine("socks5_proxy = \"socks5://0.0.0.0:$socksPort\"")
+        }
         sb.appendLine()
         sb.appendLine("[network_identity]")
         sb.appendLine("network_name = \"${escapeToml(DataStore.easytierNetworkName.trim())}\"")
@@ -219,20 +347,32 @@ object EasyTierManager {
         sb.appendLine()
         sb.appendLine("[flags]")
         sb.appendLine("no_tun = true")
+        if (portal != null) {
+            appendWireGuardPortalToml(sb, portal)
+        }
         return sb.toString()
     }
 
     /**
      * Ensures user-supplied custom TOML uses KonoBox's managed instance_name,
-     * loopback socks5_proxy port, and `no_tun = true` so it shares KonoBox's TUN.
+     * local WireGuard VPN portal (or loopback socks5_proxy fallback), and `no_tun = true`
+     * so it shares KonoBox's TUN.
      */
-    internal fun normalizeCustomToml(raw: String, socksPort: Int): String {
+    internal fun normalizeCustomToml(
+        raw: String,
+        socksPort: Int,
+        portal: WireGuardPortalParams? = null,
+    ): String {
         val cleaned = deduplicateDualStackListeners(raw.removePrefix("\uFEFF"))
         val lines = cleaned.lines()
         val filtered = ArrayList<String>(lines.size + 4)
         val tableHeaderRegex = Regex("""^\s*\[.+]\s*(#.*)?$""")
         val flagsHeaderRegex = Regex("""^\s*\[\s*flags\s*]\s*(#.*)?$""")
-        val topManagedKeyRegex = Regex("""^\s*(?:instance_name|socks5_proxy)\s*=""")
+        val topManagedKeyRegex = if (portal != null) {
+            Regex("""^\s*(?:instance_name|socks5_proxy|ipv4|dhcp)\s*=""")
+        } else {
+            Regex("""^\s*(?:instance_name|socks5_proxy)\s*=""")
+        }
         val noTunKeyRegex = Regex("""^\s*(?:no_tun|noTun)\s*=""")
         var inTable = false
         var inFlags = false
@@ -267,8 +407,12 @@ object EasyTierManager {
 
         val sb = StringBuilder()
         sb.appendLine("instance_name = \"${escapeToml(INSTANCE_NAME)}\"")
-        // Use 0.0.0.0 so EasyTier skips SO_BINDTODEVICE ("lo") which returns EPERM on non-root Android.
-        sb.appendLine("socks5_proxy = \"socks5://0.0.0.0:$socksPort\"")
+        if (portal != null) {
+            sb.appendLine("dhcp = false")
+        } else if (socksPort > 0) {
+            // Use 0.0.0.0 so EasyTier skips SO_BINDTODEVICE ("lo") which returns EPERM on non-root Android.
+            sb.appendLine("socks5_proxy = \"socks5://0.0.0.0:$socksPort\"")
+        }
         for (line in filtered) {
             sb.appendLine(line)
         }
@@ -277,7 +421,21 @@ object EasyTierManager {
             sb.appendLine("[flags]")
             sb.appendLine("no_tun = true")
         }
+        if (portal != null) {
+            appendWireGuardPortalToml(sb, portal)
+        }
         return sb.toString()
+    }
+
+    private fun appendWireGuardPortalToml(sb: StringBuilder, portal: WireGuardPortalParams) {
+        sb.appendLine()
+        sb.appendLine("[vpn_portal_config]")
+        sb.appendLine("wireguard_listen = \"0.0.0.0:${portal.listenPort}\"")
+        sb.appendLine("wireguard_private_key = \"${escapeToml(portal.serverPrivateKey)}\"")
+        sb.appendLine()
+        sb.appendLine("[[vpn_portal_config.clients]]")
+        sb.appendLine("name = \"${escapeToml(portal.clientName)}\"")
+        sb.appendLine("virtual_ip = \"${escapeToml(portal.virtualIpCidr)}\"")
     }
 
     /**
@@ -508,6 +666,135 @@ object EasyTierManager {
 
         val replacement = "[${deduped.joinToString(", ") { "\"${escapeToml(it)}\"" }}]"
         return normalized.substring(0, openIdx) + replacement + normalized.substring(closeIdx + 1)
+    }
+
+    private fun hasCustomVpnPortalSection(toml: String): Boolean =
+        Regex("""(?m)^\s*\[{1,2}\s*vpn_portal_config(?:\.|\s*])""").containsMatchIn(toml)
+
+    private fun extractNetworkSecret(toml: String): String {
+        val tableHeaderRegex = Regex("""^\s*\[.+]\s*(#.*)?$""")
+        val netIdentityRegex = Regex("""^\s*\[\s*network_identity\s*]\s*(#.*)?$""")
+        val secretRegex = Regex("""^\s*network_secret\s*=\s*["']([^"']*)["']""")
+        var inNetIdentity = false
+        for (line in toml.lines()) {
+            if (tableHeaderRegex.matches(line)) {
+                inNetIdentity = netIdentityRegex.matches(line)
+                continue
+            }
+            if (inNetIdentity) {
+                val m = secretRegex.find(line)
+                if (m != null) return m.groupValues[1].trim()
+            }
+        }
+        return ""
+    }
+
+    private fun validatePortalIpv4(raw: String): Pair<String, String>? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return null
+        val withPrefix = if (trimmed.contains('/')) trimmed else "$trimmed/24"
+        val subnet = Subnet.fromString(withPrefix) ?: return null
+        val bytes = subnet.address.address
+        val prefix = subnet.prefixSize
+        if (bytes.size != 4 || prefix !in 1..30) return null
+        val ipInt = ((bytes[0].toInt() and 0xFF) shl 24) or
+            ((bytes[1].toInt() and 0xFF) shl 16) or
+            ((bytes[2].toInt() and 0xFF) shl 8) or
+            (bytes[3].toInt() and 0xFF)
+        val mask = (-1 shl (32 - prefix))
+        val networkAddr = ipInt and mask
+        val broadcastAddr = networkAddr or mask.inv()
+        if (ipInt == networkAddr || ipInt == broadcastAddr) return null
+        val host = subnet.address.hostAddress ?: return null
+        return "$host/$prefix" to "$host/32"
+    }
+
+    private fun sanitizePortalClientName(raw: String): String {
+        val cleaned = raw.trim()
+            .replace(Regex("[^A-Za-z0-9-]"), "-")
+            .trim('-')
+            .take(63)
+            .trimEnd('-')
+        return cleaned.ifEmpty { "konobox" }
+    }
+
+    // Matches easytier/src/vpn_portal/wireguard.rs::derive_named_key (RFC 5869 HKDF-SHA256).
+    private fun deriveEasyTierPortalClientKey(master: ByteArray, clientName: String): ByteArray {
+        val domain = "wireguard-client".toByteArray(Charsets.UTF_8)
+        val nameBytes = clientName.toByteArray(Charsets.UTF_8)
+        val info = ByteBuffer.allocate(4 + domain.size + 4 + nameBytes.size + 1)
+            .putInt(domain.size)
+            .put(domain)
+            .putInt(nameBytes.size)
+            .put(nameBytes)
+            .put(1.toByte())
+            .array()
+        val prk = hmacSha256("easytier/wireguard-portal/v1".toByteArray(Charsets.UTF_8), master)
+        return hmacSha256(prk, info)
+    }
+
+    private fun hmacSha256(key: ByteArray, data: ByteArray): ByteArray {
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec(key, "HmacSHA256"))
+        return mac.doFinal(data)
+    }
+
+    // RFC 7748 X25519 basepoint scalar multiplication (portable to Android minSdk 21).
+    private fun x25519BasePoint(secret: ByteArray): ByteArray {
+        val p = BigInteger.ONE.shiftLeft(255).subtract(BigInteger.valueOf(19))
+        val a24 = BigInteger.valueOf(121665)
+        val k = secret.copyOf(32)
+        k[0] = (k[0].toInt() and 248).toByte()
+        k[31] = ((k[31].toInt() and 127) or 64).toByte()
+        val scalar = BigInteger(1, k.reversedArray())
+
+        val x1 = BigInteger.valueOf(9)
+        var x2 = BigInteger.ONE
+        var z2 = BigInteger.ZERO
+        var x3 = x1
+        var z3 = BigInteger.ONE
+        var swap = 0
+
+        for (t in 254 downTo 0) {
+            val kt = if (scalar.testBit(t)) 1 else 0
+            swap = swap xor kt
+            if (swap != 0) {
+                val tx = x2; x2 = x3; x3 = tx
+                val tz = z2; z2 = z3; z3 = tz
+            }
+            swap = kt
+
+            val a = x2.add(z2).mod(p)
+            val aa = a.multiply(a).mod(p)
+            val b = x2.subtract(z2).mod(p)
+            val bb = b.multiply(b).mod(p)
+            val e = aa.subtract(bb).mod(p)
+            val c = x3.add(z3).mod(p)
+            val d = x3.subtract(z3).mod(p)
+            val da = d.multiply(a).mod(p)
+            val cb = c.multiply(b).mod(p)
+            val daPlusCb = da.add(cb).mod(p)
+            val daMinusCb = da.subtract(cb).mod(p)
+            x3 = daPlusCb.multiply(daPlusCb).mod(p)
+            z3 = x1.multiply(daMinusCb.multiply(daMinusCb).mod(p)).mod(p)
+            x2 = aa.multiply(bb).mod(p)
+            z2 = e.multiply(aa.add(a24.multiply(e)).mod(p)).mod(p)
+        }
+        if (swap != 0) {
+            val tx = x2; x2 = x3; x3 = tx
+            val tz = z2; z2 = z3; z3 = tz
+        }
+        val res = x2.multiply(z2.modPow(p.subtract(BigInteger.valueOf(2)), p)).mod(p)
+        val be = res.toByteArray()
+        val out = ByteArray(32)
+        var srcIdx = be.size - 1
+        var dstIdx = 0
+        while (srcIdx >= 0 && dstIdx < 32) {
+            out[dstIdx] = be[srcIdx]
+            srcIdx--
+            dstIdx++
+        }
+        return out
     }
 
     private fun escapeToml(value: String): String =
