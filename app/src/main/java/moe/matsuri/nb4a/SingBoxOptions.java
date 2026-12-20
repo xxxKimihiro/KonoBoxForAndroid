@@ -2415,6 +2415,8 @@ public class SingBoxOptions {
 
         public Long udp_timeout;
 
+        public String udp_mapping;
+
         public String stack;
 
         public TunPlatformOptions platform;
@@ -2964,6 +2966,8 @@ public class SingBoxOptions {
         public Boolean endpoint_independent_nat;
 
         public Long udp_timeout;
+
+        public String udp_mapping;
 
         public String stack;
 

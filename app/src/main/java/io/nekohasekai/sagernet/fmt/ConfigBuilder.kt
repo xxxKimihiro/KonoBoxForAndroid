@@ -245,9 +245,11 @@ fun buildConfig(
         }
 
         inbounds = mutableListOf()
+        var tunInbound: Inbound_TunOptions? = null
 
         if (!forTest) {
             if (isVPN) inbounds.add(Inbound_TunOptions().apply {
+                tunInbound = this
                 type = "tun"
                 tag = "tun-in"
                 stack = when (DataStore.tunImplementation) {
@@ -1035,7 +1037,11 @@ fun buildConfig(
             if (etPortal != null) {
                 // Prefer EasyTier's native WireGuard VPN portal over its TCP-only SOCKS5 gateway:
                 // sing-box's WireGuard endpoint implements FlowOutbound (PreMatchFlow), forwarding
-                // raw L3 TCP/UDP/ICMP directly from tun-in before gVisor's endpoint_independent UDP NAT.
+                // raw L3 TCP/UDP/ICMP directly from tun-in. Switch tun-in UDP NAT mapping to
+                // address_dependent so multi-destination UDP sockets (e.g. Parsec STUN + peer IP)
+                // still trigger JudgeFlow for EasyTier destinations instead of being captured by
+                // an existing endpoint_independent session on the same local source port.
+                tunInbound?.udp_mapping = "address_dependent"
                 val etIpv4Cidrs = etCidrs.filter { !it.contains(':') }
                 endpoints.add(Endpoint_WireGuardOptions().apply {
                     type = "wireguard"
