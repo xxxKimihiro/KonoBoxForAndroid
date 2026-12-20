@@ -970,6 +970,18 @@ fun buildConfig(
                     .map { it.trim() }
                     .filter { it.isNotBlank() }
                     .mapNotNull { PackageCache[it] }
+                // Non-proxied apps retain native IPv6 via VpnService.allowFamily(AF_INET6) when
+                // ipv6Mode == DISABLE. Using "ipv4_only" (or leaving strategy empty so it inherits
+                // top-level dns.strategy = "ipv4_only") rejects AAAA (e.g. stun6.parsec.app) and
+                // breaks P2P apps like Parsec; use "prefer_ipv4" so AAAA resolves normally.
+                val perAppBypassDnsStrategy =
+                    if (ipv6Mode == IPv6Mode.DISABLE &&
+                        (directDnsStrategy.isNullOrBlank() || directDnsStrategy == "ipv4_only")
+                    ) {
+                        "prefer_ipv4"
+                    } else {
+                        directDnsStrategy
+                    }
                 if (!DataStore.bypass) {
                     // Allowlist mode: bypass TUN traffic from apps NOT in the allowlist.
                     // Match by user_id instead of package_name so shared-UID packages (e.g. GMS,
@@ -992,8 +1004,8 @@ fun buildConfig(
                             mapOf("user_id" to allowedUids, "invert" to true),
                         )
                         _hack_config_map["server"] = "dns-direct"
-                        if (!directDnsStrategy.isNullOrBlank()) {
-                            _hack_config_map["strategy"] = directDnsStrategy
+                        if (!perAppBypassDnsStrategy.isNullOrBlank()) {
+                            _hack_config_map["strategy"] = perAppBypassDnsStrategy
                         }
                     })
                 } else {
@@ -1011,7 +1023,7 @@ fun buildConfig(
                             inbound = listOf("tun-in")
                             user_id = blockedUids
                             server = "dns-direct"
-                            applyDnsStrategy(directDnsStrategy)
+                            applyDnsStrategy(perAppBypassDnsStrategy)
                         })
                     }
                 }

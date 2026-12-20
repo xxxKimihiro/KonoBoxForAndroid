@@ -9,6 +9,7 @@ import android.net.ProxyInfo
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.PowerManager
+import android.system.OsConstants
 import io.nekohasekai.sagernet.*
 import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.fmt.LOCALHOST
@@ -165,6 +166,13 @@ class VpnService : BaseVpnService(),
 
         if (delegatePerAppToCore) {
             Logs.d("EasyTier global mode: delegating per-app proxy filter to sing-box core")
+            // Without an IPv6 address/route, Android VpnService blocks AF_INET6 for all VPN apps
+            // by default. In EasyTier global mode non-proxied apps (e.g. Parsec) enter TUN only
+            // for EasyTier subnets; allow AF_INET6 so their native IPv6 bypasses TUN directly
+            // while proxied apps remain IPv4-only via DNS rules.
+            if (ipv6Mode == IPv6Mode.DISABLE) {
+                builder.allowFamily(OsConstants.AF_INET6)
+            }
         } else if (proxyApps || needBypassRootUid) {
             val individual = mutableSetOf<String>()
             val allApps by lazy {
