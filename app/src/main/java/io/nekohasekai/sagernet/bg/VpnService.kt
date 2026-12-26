@@ -101,6 +101,26 @@ class VpnService : BaseVpnService(),
 
         // address
         builder.addAddress(PRIVATE_VLAN4_CLIENT, 30)
+        // Expose EasyTier WireGuard Portal virtual IPv4 (/32) as a secondary TUN address so
+        // P2P apps (e.g. Parsec) discover and advertise it without altering the primary TUN IP.
+        val etVirtualIpv4 = data.proxy!!.config.easytierVirtualIpv4
+        if (etVirtualIpv4.isNotBlank()) {
+            val subnet = Subnet.fromString(etVirtualIpv4)
+            if (subnet != null && subnet.address.address.size == 4) {
+                val primaryV4Range = Subnet.fromString("$PRIVATE_VLAN4_CLIENT/30")!!.toImmutable()
+                if (!primaryV4Range.matches(subnet.address.address)) {
+                    runCatching {
+                        builder.addAddress(subnet.address.hostAddress!!, subnet.prefixSize)
+                    }.onFailure {
+                        Logs.w("EasyTier: skipped invalid TUN address $etVirtualIpv4", it)
+                    }
+                } else {
+                    Logs.w("EasyTier: skipped TUN address conflicting with $PRIVATE_VLAN4_CLIENT/30: $etVirtualIpv4")
+                }
+            } else {
+                Logs.w("EasyTier: skipped invalid TUN address $etVirtualIpv4")
+            }
+        }
         if (ipv6Mode != IPv6Mode.DISABLE) {
             builder.addAddress(PRIVATE_VLAN6_CLIENT, 126)
         }

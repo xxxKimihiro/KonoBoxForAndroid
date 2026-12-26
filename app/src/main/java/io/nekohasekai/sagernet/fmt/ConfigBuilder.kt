@@ -75,6 +75,11 @@ class ConfigBuildResult(
      * so [VpnService] should let all apps enter TUN and disable VPN HTTP proxy.
      */
     val delegatePerAppToCore: Boolean = false,
+    /**
+     * EasyTier WireGuard Portal virtual IPv4 CIDR (e.g. "10.144.0.20/32") to expose on
+     * Android TUN so apps can discover and advertise it for inbound P2P connections.
+     */
+    val easytierVirtualIpv4: String = "",
 ) {
     data class IndexEntity(var chain: LinkedHashMap<Int, ProxyEntity>)
     data class OrderFallbackGroup(val groupTag: String, val memberTags: List<String>)
@@ -186,6 +191,8 @@ fun buildConfig(
     var wifiDirectHotSwitch = false
     var wifiDirectProxyTag = ""
     var delegatePerAppToCore = false
+    var easytierVirtualIpv4 = ""
+    var etWireGuardPreMatchRules: List<Rule_DefaultOptions> = emptyList()
 
     fun genDomainStrategy(noAsIs: Boolean): String {
         return when {
@@ -245,11 +252,9 @@ fun buildConfig(
         }
 
         inbounds = mutableListOf()
-        var tunInbound: Inbound_TunOptions? = null
 
         if (!forTest) {
             if (isVPN) inbounds.add(Inbound_TunOptions().apply {
-                tunInbound = this
                 type = "tun"
                 tag = "tun-in"
                 stack = when (DataStore.tunImplementation) {
@@ -960,7 +965,8 @@ fun buildConfig(
         if (!forTest && !forExport && DataStore.isEasyTierConfigured()) {
             // When EasyTier bypasses Per-App Proxy, VpnService lets all apps enter TUN so EasyTier
             // CIDRs remain globally reachable; enforce Per-App Proxy here for non-EasyTier traffic
-            // right below the EasyTier CIDR rule (which is inserted at index 0 immediately after).
+            // below the EasyTier CIDR rule (SOCKS5 inserts it at index 0 right after; WireGuard
+            // prepends it ahead of resolve/sniff at the top of route.rules).
             val hasHysteriaFakeTcp = trafficMap.values.any {
                 it.firstOrNull()?.hysteriaBean?.protocol == HysteriaBean.PROTOCOL_FAKETCP
             }
@@ -1037,11 +1043,13 @@ fun buildConfig(
             if (etPortal != null) {
                 // Prefer EasyTier's native WireGuard VPN portal over its TCP-only SOCKS5 gateway:
                 // sing-box's WireGuard endpoint implements FlowOutbound (PreMatchFlow), forwarding
-                // raw L3 TCP/UDP/ICMP directly from tun-in. Switch tun-in UDP NAT mapping to
-                // address_dependent so multi-destination UDP sockets (e.g. Parsec STUN + peer IP)
-                // still trigger JudgeFlow for EasyTier destinations instead of being captured by
-                // an existing endpoint_independent session on the same local source port.
-                tunInbound?.udp_mapping = "address_dependent"
+                // raw L3 TCP/UDP/ICMP directly from tun-in. Keep tun-in's default
+                // endpoint_independent UDP NAT mapping; inserting etIpv4Cidrs ahead of sniff below
+                // ensures EasyTier packets hit PreMatch before sniff can return ErrNeedMoreData
+                // and fall through into UDPNat.
+                if (isVPN) {
+                    easytierVirtualIpv4 = etPortal.clientAddress
+                }
                 val etIpv4Cidrs = etCidrs.filter { !it.contains(':') }
                 endpoints.add(Endpoint_WireGuardOptions().apply {
                     type = "wireguard"
@@ -1057,12 +1065,22 @@ fun buildConfig(
                         persistent_keepalive_interval = 25
                     })
                 })
+                // WireGuard endpoint rewrites inbound packets destined to the local virtual IP
+                // to 127.0.0.1/::1 before routing; route them directly ahead of sniff/hijack-dns/
+                // etIpv4Cidrs so they never fall through to route.final_ (proxy) or loop back.
+                val etRules = ArrayList<Rule_DefaultOptions>(2)
+                etRules.add(Rule_DefaultOptions().apply {
+                    inbound = listOf(etTag)
+                    ip_cidr = listOf("127.0.0.1/32", "::1/128")
+                    outbound = TAG_DIRECT
+                })
                 if (etIpv4Cidrs.isNotEmpty()) {
-                    route.rules.add(0, Rule_DefaultOptions().apply {
+                    etRules.add(Rule_DefaultOptions().apply {
                         ip_cidr = etIpv4Cidrs
                         outbound = etTag
                     })
                 }
+                etWireGuardPreMatchRules = etRules
             } else {
                 val etPort = EasyTierManager.ensureLocalPort()
                 outbounds.add(Outbound_SocksOptions().apply {
@@ -1119,6 +1137,9 @@ fun buildConfig(
                     inbound = if (isVPN) listOf("tun-in", TAG_MIXED) else listOf(TAG_MIXED)
                 })
             }
+            if (etWireGuardPreMatchRules.isNotEmpty()) {
+                route.rules.addAll(0, etWireGuardPreMatchRules)
+            }
             if (DataStore.bypassLanInCore) {
                 route.rules.add(Rule_DefaultOptions().apply {
                     outbound = TAG_BYPASS
@@ -1174,6 +1195,7 @@ fun buildConfig(
             wifiDirectHotSwitch,
             wifiDirectProxyTag,
             delegatePerAppToCore,
+            easytierVirtualIpv4,
         )
     }
 
