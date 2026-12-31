@@ -250,6 +250,8 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat() {
         // EasyTier runs in-process alongside sing-box; any change needs a full reload.
         findPreference<SwitchPreference>("easytierEnabled")!!.onPreferenceChangeListener =
             forceReloadListener
+        findPreference<SwitchPreference>(Key.EASYTIER_BYPASS_PER_APP)!!.onPreferenceChangeListener =
+            forceReloadListener
         findPreference<EditTextPreference>("easytierNetworkName")!!.onPreferenceChangeListener =
             forceReloadListener
         findPreference<EditTextPreference>("easytierNetworkSecret")!!.onPreferenceChangeListener =

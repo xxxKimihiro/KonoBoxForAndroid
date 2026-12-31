@@ -162,6 +162,8 @@ class BaseService {
             }
         }
 
+        override fun getEasyTierStatusJson(): String = EasyTierManager.collectStatusJson()
+
         fun stateChanged(s: State, msg: String?) = launch {
             val profileName = profileName
             broadcast { it.stateChanged(s.ordinal, profileName, msg) }

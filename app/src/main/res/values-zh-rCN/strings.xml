@@ -585,4 +585,27 @@
     <string name="connection_mode_easytier_only">仅 EasyTier</string>
     <string name="connection_mode_easytier_need_setup">请先在设置中启用 EasyTier 并填写网络名称（或自定义 TOML）。</string>
     <string name="vpn_connected_easytier">已连接 · 仅 EasyTier</string>
+    <string name="easytier_bypass_per_app">EasyTier 全局生效（不受分应用代理限制）</string>
+    <string name="easytier_bypass_per_app_sum">开启后，即使启用了分应用代理，所有应用均可访问 EasyTier 网段；分应用白名单/黑名单仅对普通代理流量生效。</string>
+    <string name="easytier_status_running">运行中</string>
+    <string name="easytier_status_stopped">未运行</string>
+    <string name="easytier_status_not_configured">未配置</string>
+    <string name="easytier_status_error">异常</string>
+    <string name="easytier_local_ip">本机虚拟 IP</string>
+    <string name="easytier_nat_type">NAT 类型</string>
+    <string name="easytier_socks_port">本地 SOCKS5</string>
+    <string name="easytier_active_routes">已路由网段</string>
+    <string name="easytier_scope_global">全部应用（全局）</string>
+    <string name="easytier_scope_per_app">跟随分应用代理</string>
+    <string name="easytier_peers_title">在线设备 (%1$d)</string>
+    <string name="easytier_peers_empty">暂无已连接设备。启动连接后请稍候几秒等待组网发现。</string>
+    <string name="easytier_not_connected_hint">当前 VPN 未连接，请在主界面点击连接以启动 EasyTier。</string>
+    <string name="easytier_open_settings">EasyTier 设置</string>
+    <string name="easytier_copied_ip">已复制 %1$s</string>
+    <string name="easytier_conn_p2p">直连 P2P</string>
+    <string name="easytier_conn_relay">中转 Relay</string>
+    <string name="easytier_conn_server">公共节点</string>
+    <string name="easytier_proxy_cidrs_label">代理子网: %1$s</string>
+    <string name="easytier_proxy_cidrs_hint">如需访问该设备背后的局域网子网，请在设置 → 远端子网路由 中添加对应 CIDR。</string>
+    <string name="easytier_udp_note">提示：当前进程内 no-TUN SOCKS5 模式仅转发 TCP 流量（Moonlight 视频串流等 UDP 协议暂不支持通过 EasyTier 内置 SOCKS5 转发）。</string>
 </resources>

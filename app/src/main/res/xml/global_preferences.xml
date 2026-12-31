@@ -349,6 +349,12 @@
             app:key="easytierEnabled"
             app:summary="@string/easytier_enable_sum"
             app:title="@string/easytier_enable" />
+        <SwitchPreference
+            app:defaultValue="true"
+            app:icon="@drawable/ic_navigation_apps"
+            app:key="easytierBypassPerApp"
+            app:summary="@string/easytier_bypass_per_app_sum"
+            app:title="@string/easytier_bypass_per_app" />
         <EditTextPreference
             app:key="easytierNetworkName"
             app:summary="@string/easytier_network_name_sum"

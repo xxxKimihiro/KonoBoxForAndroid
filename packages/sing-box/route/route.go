@@ -350,9 +350,9 @@ func (r *Router) PreMatch(metadata adapter.InboundContext, firstPacket []byte) a
 		}
 		ruleDescription := currentRule.String()
 		if ruleDescription != "" {
-			r.logger.DebugContext(ctx, "pre-match[", currentRuleIndex, "] ", currentRule, " => ", currentRule.Action())
+			r.logger.DebugContext(ctx, "pre-match[", currentRuleIndex, "] ", metadata.Network, " ", metadata.Source, " -> ", metadata.Destination, " ", currentRule, " => ", currentRule.Action())
 		} else {
-			r.logger.DebugContext(ctx, "pre-match[", currentRuleIndex, "] => ", currentRule.Action())
+			r.logger.DebugContext(ctx, "pre-match[", currentRuleIndex, "] ", metadata.Network, " ", metadata.Source, " -> ", metadata.Destination, " => ", currentRule.Action())
 		}
 		switch action := currentRule.Action().(type) {
 		case *R.RuleActionSniff:

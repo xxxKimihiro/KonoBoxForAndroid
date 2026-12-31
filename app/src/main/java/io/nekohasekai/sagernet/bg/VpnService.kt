@@ -9,6 +9,7 @@ import android.net.ProxyInfo
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.PowerManager
+import android.system.OsConstants
 import io.nekohasekai.sagernet.*
 import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.fmt.LOCALHOST
@@ -100,6 +101,26 @@ class VpnService : BaseVpnService(),
 
         // address
         builder.addAddress(PRIVATE_VLAN4_CLIENT, 30)
+        // Expose EasyTier WireGuard Portal virtual IPv4 (/32) as a secondary TUN address so
+        // P2P apps (e.g. Parsec) discover and advertise it without altering the primary TUN IP.
+        val etVirtualIpv4 = data.proxy!!.config.easytierVirtualIpv4
+        if (etVirtualIpv4.isNotBlank()) {
+            val subnet = Subnet.fromString(etVirtualIpv4)
+            if (subnet != null && subnet.address.address.size == 4) {
+                val primaryV4Range = Subnet.fromString("$PRIVATE_VLAN4_CLIENT/30")!!.toImmutable()
+                if (!primaryV4Range.matches(subnet.address.address)) {
+                    runCatching {
+                        builder.addAddress(subnet.address.hostAddress!!, subnet.prefixSize)
+                    }.onFailure {
+                        Logs.w("EasyTier: skipped invalid TUN address $etVirtualIpv4", it)
+                    }
+                } else {
+                    Logs.w("EasyTier: skipped TUN address conflicting with $PRIVATE_VLAN4_CLIENT/30: $etVirtualIpv4")
+                }
+            } else {
+                Logs.w("EasyTier: skipped invalid TUN address $etVirtualIpv4")
+            }
+        }
         if (ipv6Mode != IPv6Mode.DISABLE) {
             builder.addAddress(PRIVATE_VLAN6_CLIENT, 126)
         }
@@ -156,8 +177,23 @@ class VpnService : BaseVpnService(),
         val needBypassRootUid = workaroundSYSTEM || data.proxy!!.config.trafficMap.values.any {
             it[0].hysteriaBean?.protocol == HysteriaBean.PROTOCOL_FAKETCP
         }
+        // When EasyTier is configured with global (bypass Per-App Proxy) mode, let all apps enter
+        // TUN so EasyTier CIDRs are reachable globally; ConfigBuilder enforces Per-App Proxy for
+        // regular sing-box traffic via route.rules / dns.rules instead.
+        // Read the flag from ConfigBuildResult so custom full configs (TYPE_CONFIG) that skip
+        // ConfigBuilder rule injection never drop Android-level Per-App Proxy filtering.
+        val delegatePerAppToCore = data.proxy!!.config.delegatePerAppToCore && !needBypassRootUid
 
-        if (proxyApps || needBypassRootUid) {
+        if (delegatePerAppToCore) {
+            Logs.d("EasyTier global mode: delegating per-app proxy filter to sing-box core")
+            // Without an IPv6 address/route, Android VpnService blocks AF_INET6 for all VPN apps
+            // by default. In EasyTier global mode non-proxied apps (e.g. Parsec) enter TUN only
+            // for EasyTier subnets; allow AF_INET6 so their native IPv6 bypasses TUN directly
+            // while proxied apps remain IPv4-only via DNS rules.
+            if (ipv6Mode == IPv6Mode.DISABLE) {
+                builder.allowFamily(OsConstants.AF_INET6)
+            }
+        } else if (proxyApps || needBypassRootUid) {
             val individual = mutableSetOf<String>()
             val allApps by lazy {
                 packageManager.getInstalledPackages(PackageManager.GET_PERMISSIONS).filter {
@@ -210,7 +246,9 @@ class VpnService : BaseVpnService(),
             }
         }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && DataStore.appendHttpProxy) {
+        // In EasyTier global mode every app is in the VPN; a VPN HTTP proxy would route
+        // non-allowlisted apps through mixed-in and skip the tun-in Per-App filter.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && DataStore.appendHttpProxy && !delegatePerAppToCore) {
             builder.setHttpProxy(ProxyInfo.buildDirectProxy(LOCALHOST, DataStore.mixedPort))
         }
 
