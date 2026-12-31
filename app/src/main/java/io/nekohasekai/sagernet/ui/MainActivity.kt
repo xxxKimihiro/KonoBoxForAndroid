@@ -79,7 +79,11 @@ class MainActivity : ThemedActivity(),
             displayFragmentWithId(R.id.nav_configuration)
         }
         onBackPressedDispatcher.addCallback {
-            if (supportFragmentManager.findFragmentById(R.id.fragment_holder) is ConfigurationFragment) {
+            val current = supportFragmentManager.findFragmentById(R.id.fragment_holder)
+            if (current is ToolbarFragment && current.onBackPressed()) {
+                return@addCallback
+            }
+            if (current is ConfigurationFragment) {
                 moveTaskToBack(true)
             } else {
                 displayFragmentWithId(R.id.nav_configuration)
@@ -352,6 +356,11 @@ class MainActivity : ThemedActivity(),
         }
         navigation.menu.findItem(id).isChecked = true
         return true
+    }
+
+    fun openEasyTierSettings() {
+        displayFragment(EasyTierFragment.newInstance(EasyTierFragment.TAB_SETTINGS))
+        navigation.menu.findItem(R.id.nav_easytier)?.isChecked = true
     }
 
     private fun changeState(

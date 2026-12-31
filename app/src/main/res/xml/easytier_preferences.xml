@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <Preference
+        app:icon="@drawable/ic_baseline_info_24"
+        app:isPreferenceVisible="false"
+        app:key="easytierCustomTomlHint"
+        app:persistent="false"
+        app:selectable="false"
+        app:summary="@string/easytier_custom_toml_hint" />
+    <SwitchPreference
+        app:defaultValue="false"
+        app:icon="@drawable/ic_baseline_nat_24"
+        app:key="easytierEnabled"
+        app:summary="@string/easytier_enable_sum"
+        app:title="@string/easytier_enable" />
+    <SwitchPreference
+        app:defaultValue="true"
+        app:icon="@drawable/ic_navigation_apps"
+        app:key="easytierBypassPerApp"
+        app:summary="@string/easytier_bypass_per_app_sum"
+        app:title="@string/easytier_bypass_per_app" />
+    <EditTextPreference
+        app:key="easytierNetworkName"
+        app:summary="@string/easytier_network_name_sum"
+        app:title="@string/easytier_network_name"
+        app:useSimpleSummaryProvider="true" />
+    <EditTextPreference
+        app:key="easytierNetworkSecret"
+        app:summary="@string/easytier_network_secret_sum"
+        app:title="@string/easytier_network_secret" />
+    <EditTextPreference
+        app:defaultValue="tcp://public.easytier.top:11010"
+        app:key="easytierPeers"
+        app:summary="@string/easytier_peers_sum"
+        app:title="@string/easytier_peers"
+        app:useSimpleSummaryProvider="true" />
+    <EditTextPreference
+        app:key="easytierIpv4"
+        app:summary="@string/easytier_ipv4_sum"
+        app:title="@string/easytier_ipv4"
+        app:useSimpleSummaryProvider="true" />
+    <EditTextPreference
+        app:key="easytierHostname"
+        app:title="@string/easytier_hostname"
+        app:useSimpleSummaryProvider="true" />
+    <EditTextPreference
+        app:key="easytierRouteCidrs"
+        app:summary="@string/easytier_route_cidrs_sum"
+        app:title="@string/easytier_route_cidrs"
+        app:useSimpleSummaryProvider="true" />
+    <EditTextPreference
+        app:key="easytierCustomToml"
+        app:summary="@string/easytier_custom_toml_sum"
+        app:title="@string/easytier_custom_toml" />
+</PreferenceScreen>

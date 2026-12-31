@@ -690,4 +690,16 @@
     <string name="subscription_update_force_not_vpn_sum">When the app starts, fetch subscriptions on the physical network first (bypass the VPN). Avoids getting stuck if the first connect uses a bad node.</string>
     <string name="subscription_update_timeout">Subscription fetch timeout (seconds)</string>
     <string name="subscription_update_timeout_sum">Give up a hung proxy-path fetch after this many seconds, then try the underlying network if fallback is on. Default 8.</string>
+    <string name="settings_common">Common</string>
+    <string name="settings_more">More Settings</string>
+    <string name="settings_route_and_inbound">Route &amp; Inbound</string>
+    <string name="settings_connection_strategy">Connection Strategy</string>
+    <string name="settings_summary_strategy">Trusted Wi‑Fi: %1$s</string>
+    <string name="settings_state_enabled">Enabled</string>
+    <string name="settings_state_disabled">Disabled</string>
+    <string name="settings_summary_misc_clash_on">Clash API enabled</string>
+    <string name="easytier_tab_status">Status</string>
+    <string name="easytier_tab_settings">Settings</string>
+    <string name="easytier_custom_toml_label">Custom TOML</string>
+    <string name="easytier_custom_toml_hint">Custom TOML is set and overrides Network Name, Secret, Peers, Virtual IPv4, and Hostname. Enable EasyTier, Global (Bypass Per-App Proxy), and Routed Subnets (appended to routed CIDRs) still apply.</string>
 </resources>

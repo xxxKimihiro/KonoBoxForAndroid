@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <PreferenceCategory app:title="@string/wifi_direct">
+        <SwitchPreference
+            app:defaultValue="false"
+            app:icon="@drawable/ic_baseline_home_24"
+            app:key="wifiDirectEnabled"
+            app:summary="@string/wifi_direct_enable_sum"
+            app:title="@string/wifi_direct_enable" />
+        <moe.matsuri.nb4a.ui.SimpleMenuPreference
+            app:defaultValue="0"
+            app:entries="@array/wifi_trusted_action_entry"
+            app:entryValues="@array/int_array_2"
+            app:icon="@drawable/ic_baseline_home_24"
+            app:key="wifiTrustedAction"
+            app:summary="@string/wifi_trusted_action_sum"
+            app:title="@string/wifi_trusted_action"
+            app:useSimpleSummaryProvider="true" />
+        <EditTextPreference
+            app:icon="@drawable/ic_hardware_router"
+            app:key="wifiDirectSsids"
+            app:summary="@string/wifi_direct_ssids_sum"
+            app:title="@string/wifi_direct_ssids" />
+    </PreferenceCategory>
+
+    <PreferenceCategory app:title="@string/auto_outbound">
+        <moe.matsuri.nb4a.ui.SimpleMenuPreference
+            app:defaultValue="0"
+            app:entries="@array/auto_outbound_mode_entry"
+            app:entryValues="@array/int_array_3"
+            app:icon="@drawable/ic_baseline_compare_arrows_24"
+            app:key="autoOutboundMode"
+            app:summary="@string/auto_outbound_mode_sum"
+            app:title="@string/auto_outbound_mode"
+            app:useSimpleSummaryProvider="true" />
+        <SwitchPreference
+            app:defaultValue="true"
+            app:icon="@drawable/ic_baseline_flip_camera_android_24"
+            app:key="autoSwitchOnFail"
+            app:summary="@string/auto_switch_on_fail_sum"
+            app:title="@string/auto_switch_on_fail" />
+    </PreferenceCategory>
+</PreferenceScreen>

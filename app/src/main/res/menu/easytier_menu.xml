@@ -6,9 +6,4 @@
         android:icon="@drawable/ic_baseline_refresh_24"
         android:title="@string/group_update"
         app:showAsAction="ifRoom" />
-    <item
-        android:id="@+id/action_easytier_settings"
-        android:icon="@drawable/ic_action_settings"
-        android:title="@string/easytier_open_settings"
-        app:showAsAction="ifRoom" />
 </menu>
