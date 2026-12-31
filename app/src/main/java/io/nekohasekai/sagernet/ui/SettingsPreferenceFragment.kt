@@ -8,26 +8,56 @@ import android.os.Bundle
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
+import androidx.annotation.StringRes
+import androidx.annotation.XmlRes
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import androidx.preference.*
+import androidx.fragment.app.Fragment
+import androidx.preference.EditTextPreference
+import androidx.preference.Preference
+import androidx.preference.PreferenceFragmentCompat
+import androidx.preference.SwitchPreference
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import io.nekohasekai.sagernet.Key
 import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.SagerNet
 import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.database.preference.EditTextPreferenceModifiers
-import io.nekohasekai.sagernet.ktx.*
+import io.nekohasekai.sagernet.ktx.FixedLinearLayoutManager
+import io.nekohasekai.sagernet.ktx.app
+import io.nekohasekai.sagernet.ktx.needReload
+import io.nekohasekai.sagernet.ktx.needRestart
+import io.nekohasekai.sagernet.ktx.remove
+import io.nekohasekai.sagernet.ktx.snackbar
 import io.nekohasekai.sagernet.utils.Theme
 import io.nekohasekai.sagernet.utils.TrustedWifiCoordinator
-import moe.matsuri.nb4a.ui.*
+import moe.matsuri.nb4a.ui.ColorPickerPreference
+import moe.matsuri.nb4a.ui.EditConfigPreference
+import moe.matsuri.nb4a.ui.LongClickListPreference
+import moe.matsuri.nb4a.ui.MTUPreference
+import moe.matsuri.nb4a.ui.SimpleMenuPreference
+
+internal fun Fragment.createForceReloadListener() = Preference.OnPreferenceChangeListener { _, _ ->
+    if (DataStore.serviceState.started) {
+        snackbar(getString(R.string.need_reload)).setAction(R.string.apply) {
+            SagerNet.forceReloadService()
+        }.show()
+    }
+    true
+}
 
 class SettingsPreferenceFragment : PreferenceFragmentCompat() {
 
-    private lateinit var isProxyApps: SwitchPreference
+    private var isProxyApps: SwitchPreference? = null
+    private var globalCustomConfig: EditConfigPreference? = null
 
-    private lateinit var globalCustomConfig: EditConfigPreference
+    private val xmlResId: Int
+        get() = arguments?.getInt(ARG_XML_RES_ID, R.xml.global_preferences)
+            ?: R.xml.global_preferences
 
+    val titleResId: Int
+        get() = arguments?.getInt(ARG_TITLE_RES_ID, R.string.settings)
+            ?: R.string.settings
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
@@ -40,14 +70,7 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat() {
         true
     }
 
-    private val forceReloadListener = Preference.OnPreferenceChangeListener { _, _ ->
-        if (DataStore.serviceState.started) {
-            snackbar(getString(R.string.need_reload)).setAction(R.string.apply) {
-                SagerNet.forceReloadService()
-            }.show()
-        }
-        true
-    }
+    private val forceReloadListener by lazy { createForceReloadListener() }
 
     private fun ensureWifiSsidPermission() {
         val activity = activity ?: return
@@ -75,10 +98,21 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat() {
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         preferenceManager.preferenceDataStore = DataStore.configurationStore
         DataStore.initGlobal()
-        addPreferencesFromResource(R.xml.global_preferences)
+        addPreferencesFromResource(xmlResId)
 
-        val appTheme = findPreference<ColorPickerPreference>(Key.APP_THEME)!!
-        appTheme.setOnPreferenceChangeListener { _, newTheme ->
+        when (xmlResId) {
+            R.xml.global_preferences -> bindHomePreferences()
+            R.xml.general_preferences -> bindGeneralPreferences()
+            R.xml.route_inbound_preferences -> bindRouteInboundPreferences()
+            R.xml.dns_preferences -> bindDnsPreferences()
+            R.xml.strategy_preferences -> bindStrategyPreferences()
+            R.xml.tailscale_preferences -> bindTailscalePreferences()
+            R.xml.misc_preferences -> bindMiscPreferences()
+        }
+    }
+
+    private fun bindHomePreferences() {
+        findPreference<ColorPickerPreference>(Key.APP_THEME)!!.setOnPreferenceChangeListener { _, newTheme ->
             if (DataStore.serviceState.started) {
                 SagerNet.reloadService()
             }
@@ -91,34 +125,143 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat() {
             true
         }
 
-        val nightTheme = findPreference<SimpleMenuPreference>(Key.NIGHT_THEME)!!
-        nightTheme.setOnPreferenceChangeListener { _, newTheme ->
+        findPreference<SimpleMenuPreference>(Key.NIGHT_THEME)!!.setOnPreferenceChangeListener { _, newTheme ->
             Theme.currentNightMode = (newTheme as String).toInt()
             Theme.applyNightTheme()
             true
         }
-        val mixedPort = findPreference<EditTextPreference>(Key.MIXED_PORT)!!
-        val serviceMode = findPreference<Preference>(Key.SERVICE_MODE)!!
-        val allowAccess = findPreference<Preference>(Key.ALLOW_ACCESS)!!
-        val appendHttpProxy = findPreference<SwitchPreference>(Key.APPEND_HTTP_PROXY)!!
 
-        val showDirectSpeed = findPreference<SwitchPreference>(Key.SHOW_DIRECT_SPEED)!!
-        val ipv6Mode = findPreference<Preference>(Key.IPV6_MODE)!!
-        val trafficSniffing = findPreference<Preference>(Key.TRAFFIC_SNIFFING)!!
+        findPreference<Preference>(Key.SERVICE_MODE)!!.setOnPreferenceChangeListener { _, _ ->
+            if (DataStore.serviceState.started) SagerNet.stopService()
+            true
+        }
 
-        val bypassLan = findPreference<SwitchPreference>(Key.BYPASS_LAN)!!
-        val bypassLanInCore = findPreference<SwitchPreference>(Key.BYPASS_LAN_IN_CORE)!!
+        isProxyApps = findPreference<SwitchPreference>(Key.PROXY_APPS)!!.apply {
+            setOnPreferenceChangeListener { _, newValue ->
+                val act = activity ?: return@setOnPreferenceChangeListener false
+                startActivity(Intent(act, AppManagerActivity::class.java))
+                if (newValue as Boolean) DataStore.dirty = true
+                newValue
+            }
+        }
 
-        val remoteDns = findPreference<EditTextPreference>(Key.REMOTE_DNS)!!
-        val directDns = findPreference<EditTextPreference>(Key.DIRECT_DNS)!!
-        val enableDnsRouting = findPreference<SwitchPreference>(Key.ENABLE_DNS_ROUTING)!!
-        val enableFakeDns = findPreference<SwitchPreference>(Key.ENABLE_FAKEDNS)!!
+        findPreference<SwitchPreference>(Key.BYPASS_LAN)!!.onPreferenceChangeListener = reloadListener
+        findPreference<Preference>(Key.IPV6_MODE)!!.onPreferenceChangeListener = reloadListener
+
+        bindNavEntry("settings_cat_general", R.xml.general_preferences, R.string.general_settings)
+        bindNavEntry(
+            "settings_cat_route_inbound",
+            R.xml.route_inbound_preferences,
+            R.string.settings_route_and_inbound,
+        )
+        bindNavEntry("settings_cat_dns", R.xml.dns_preferences, R.string.cag_dns)
+        bindNavEntry(
+            "settings_cat_strategy",
+            R.xml.strategy_preferences,
+            R.string.settings_connection_strategy,
+        )
+        bindNavEntry("settings_cat_tailscale", R.xml.tailscale_preferences, R.string.tailscale)
+        findPreference<Preference>("settings_cat_easytier")!!.setOnPreferenceClickListener {
+            (activity as? MainActivity)?.openEasyTierSettings()
+            true
+        }
+        bindNavEntry("settings_cat_misc", R.xml.misc_preferences, R.string.cag_misc)
+
+        refreshNavigationSummaries()
+    }
+
+    private fun bindNavEntry(key: String, @XmlRes xmlResId: Int, @StringRes titleResId: Int) {
+        findPreference<Preference>(key)!!.setOnPreferenceClickListener {
+            (parentFragment as? SettingsFragment)?.openSubPage(xmlResId, titleResId)
+            true
+        }
+    }
+
+    private fun refreshNavigationSummaries() {
+        val tunEntries = resources.getStringArray(R.array.tun_implementation)
+        val tunLabel =
+            tunEntries.getOrElse(DataStore.tunImplementation) { tunEntries.firstOrNull().orEmpty() }
+        findPreference<Preference>("settings_cat_general")?.summary =
+            "TUN: $tunLabel · MTU ${DataStore.mtu}"
+
+        findPreference<Preference>("settings_cat_route_inbound")?.summary =
+            "${getString(R.string.port_proxy)}: ${DataStore.mixedPort}"
+
+        val remoteDns = DataStore.remoteDns.ifBlank { "--" }
+        val fakeDnsState = getString(if (DataStore.enableFakeDns) R.string.on else R.string.off)
+        findPreference<Preference>("settings_cat_dns")?.summary =
+            "$remoteDns · FakeDNS $fakeDnsState"
+
+        val wifiState = getString(if (DataStore.wifiDirectEnabled) R.string.on else R.string.off)
+        findPreference<Preference>("settings_cat_strategy")?.summary =
+            getString(R.string.settings_summary_strategy, wifiState)
+
+        findPreference<Preference>("settings_cat_tailscale")?.summary =
+            if (DataStore.tailscaleEnabled) {
+                val detail = DataStore.tailscaleExitNode.trim().takeIf { it.isNotEmpty() }
+                    ?: DataStore.tailscaleHostname.trim().takeIf { it.isNotEmpty() }
+                if (detail != null) {
+                    "${getString(R.string.settings_state_enabled)} · $detail"
+                } else {
+                    getString(R.string.settings_state_enabled)
+                }
+            } else {
+                getString(R.string.settings_state_disabled)
+            }
+
+        findPreference<Preference>("settings_cat_easytier")?.summary =
+            if (DataStore.easytierEnabled) {
+                val detail = when {
+                    DataStore.easytierCustomToml.isNotBlank() ->
+                        getString(R.string.easytier_custom_toml_label)
+                    DataStore.easytierNetworkName.isNotBlank() ->
+                        DataStore.easytierNetworkName.trim()
+                    else -> null
+                }
+                if (detail != null) {
+                    "${getString(R.string.settings_state_enabled)} · $detail"
+                } else {
+                    getString(R.string.settings_state_enabled)
+                }
+            } else {
+                getString(R.string.settings_state_disabled)
+            }
+
+        findPreference<Preference>("settings_cat_misc")?.summary =
+            if (DataStore.enableClashAPI) {
+                getString(R.string.settings_summary_misc_clash_on)
+            } else {
+                null
+            }
+    }
+
+    private fun bindGeneralPreferences() {
+        findPreference<SimpleMenuPreference>(Key.TUN_IMPLEMENTATION)!!.onPreferenceChangeListener =
+            reloadListener
+        findPreference<MTUPreference>(Key.MTU)!!.onPreferenceChangeListener = reloadListener
+
+        val profileTrafficStatistics =
+            findPreference<SwitchPreference>(Key.PROFILE_TRAFFIC_STATISTICS)!!
+        val speedInterval = findPreference<SimpleMenuPreference>(Key.SPEED_INTERVAL)!!
+        profileTrafficStatistics.isEnabled = speedInterval.value.toString() != "0"
+        speedInterval.setOnPreferenceChangeListener { _, newValue ->
+            profileTrafficStatistics.isEnabled = newValue.toString() != "0"
+            needReload()
+            true
+        }
+
+        findPreference<SwitchPreference>(Key.SHOW_DIRECT_SPEED)!!.onPreferenceChangeListener =
+            reloadListener
+
+        val meteredNetwork = findPreference<Preference>(Key.METERED_NETWORK)!!
+        if (Build.VERSION.SDK_INT < 28) {
+            meteredNetwork.remove()
+        }
+
+        findPreference<SwitchPreference>(Key.ACQUIRE_WAKE_LOCK)!!.onPreferenceChangeListener =
+            reloadListener
 
         val logLevel = findPreference<LongClickListPreference>(Key.LOG_LEVEL)!!
-        val mtu = findPreference<MTUPreference>(Key.MTU)!!
-        globalCustomConfig = findPreference(Key.GLOBAL_CUSTOM_CONFIG)!!
-        globalCustomConfig.useConfigStore(Key.GLOBAL_CUSTOM_CONFIG)
-
         logLevel.dialogLayoutResource = R.layout.layout_loglevel_help
         logLevel.setOnPreferenceChangeListener { _, _ ->
             needRestart()
@@ -146,65 +289,41 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat() {
             true
         }
 
-        mixedPort.setOnBindEditTextListener(EditTextPreferenceModifiers.Port)
-
-        val metedNetwork = findPreference<Preference>(Key.METERED_NETWORK)!!
-        if (Build.VERSION.SDK_INT < 28) {
-            metedNetwork.remove()
+        globalCustomConfig = findPreference<EditConfigPreference>(Key.GLOBAL_CUSTOM_CONFIG)!!.apply {
+            useConfigStore(Key.GLOBAL_CUSTOM_CONFIG)
+            onPreferenceChangeListener = reloadListener
         }
-        isProxyApps = findPreference(Key.PROXY_APPS)!!
-        isProxyApps.setOnPreferenceChangeListener { _, newValue ->
-            startActivity(Intent(activity, AppManagerActivity::class.java))
-            if (newValue as Boolean) DataStore.dirty = true
-            newValue
+    }
+
+    private fun bindRouteInboundPreferences() {
+        findPreference<SwitchPreference>(Key.BYPASS_LAN_IN_CORE)!!.onPreferenceChangeListener =
+            reloadListener
+        findPreference<Preference>(Key.TRAFFIC_SNIFFING)!!.onPreferenceChangeListener =
+            reloadListener
+        findPreference<SwitchPreference>(Key.RESOLVE_DESTINATION)!!.onPreferenceChangeListener =
+            reloadListener
+
+        findPreference<EditTextPreference>(Key.MIXED_PORT)!!.apply {
+            setOnBindEditTextListener(EditTextPreferenceModifiers.Port)
+            onPreferenceChangeListener = reloadListener
         }
+        findPreference<SwitchPreference>(Key.APPEND_HTTP_PROXY)!!.onPreferenceChangeListener =
+            reloadListener
+        findPreference<Preference>(Key.ALLOW_ACCESS)!!.onPreferenceChangeListener = reloadListener
+    }
 
-        val profileTrafficStatistics =
-            findPreference<SwitchPreference>(Key.PROFILE_TRAFFIC_STATISTICS)!!
-        val speedInterval = findPreference<SimpleMenuPreference>(Key.SPEED_INTERVAL)!!
-        profileTrafficStatistics.isEnabled = speedInterval.value.toString() != "0"
-        speedInterval.setOnPreferenceChangeListener { _, newValue ->
-            profileTrafficStatistics.isEnabled = newValue.toString() != "0"
-            needReload()
-            true
-        }
+    private fun bindDnsPreferences() {
+        findPreference<EditTextPreference>(Key.REMOTE_DNS)!!.onPreferenceChangeListener =
+            reloadListener
+        findPreference<EditTextPreference>(Key.DIRECT_DNS)!!.onPreferenceChangeListener =
+            reloadListener
+        findPreference<SwitchPreference>(Key.ENABLE_DNS_ROUTING)!!.onPreferenceChangeListener =
+            reloadListener
+        findPreference<SwitchPreference>(Key.ENABLE_FAKEDNS)!!.onPreferenceChangeListener =
+            reloadListener
+    }
 
-        serviceMode.setOnPreferenceChangeListener { _, _ ->
-            if (DataStore.serviceState.started) SagerNet.stopService()
-            true
-        }
-
-        val tunImplementation = findPreference<SimpleMenuPreference>(Key.TUN_IMPLEMENTATION)!!
-        val resolveDestination = findPreference<SwitchPreference>(Key.RESOLVE_DESTINATION)!!
-        val acquireWakeLock = findPreference<SwitchPreference>(Key.ACQUIRE_WAKE_LOCK)!!
-        val enableClashAPI = findPreference<SwitchPreference>(Key.ENABLE_CLASH_API)!!
-        enableClashAPI.setOnPreferenceChangeListener { _, newValue ->
-            (activity as MainActivity?)?.refreshNavMenu(newValue as Boolean)
-            needReload()
-            true
-        }
-
-        mixedPort.onPreferenceChangeListener = reloadListener
-        appendHttpProxy.onPreferenceChangeListener = reloadListener
-        showDirectSpeed.onPreferenceChangeListener = reloadListener
-        trafficSniffing.onPreferenceChangeListener = reloadListener
-        bypassLan.onPreferenceChangeListener = reloadListener
-        bypassLanInCore.onPreferenceChangeListener = reloadListener
-        mtu.onPreferenceChangeListener = reloadListener
-
-        enableFakeDns.onPreferenceChangeListener = reloadListener
-        remoteDns.onPreferenceChangeListener = reloadListener
-        directDns.onPreferenceChangeListener = reloadListener
-        enableDnsRouting.onPreferenceChangeListener = reloadListener
-
-        ipv6Mode.onPreferenceChangeListener = reloadListener
-        allowAccess.onPreferenceChangeListener = reloadListener
-
-        resolveDestination.onPreferenceChangeListener = reloadListener
-        tunImplementation.onPreferenceChangeListener = reloadListener
-        acquireWakeLock.onPreferenceChangeListener = reloadListener
-        globalCustomConfig.onPreferenceChangeListener = reloadListener
-
+    private fun bindStrategyPreferences() {
         val wifiDirectEnabled = findPreference<SwitchPreference>(Key.WIFI_DIRECT_ENABLED)!!
         val wifiDirectSsids = findPreference<EditTextPreference>(Key.WIFI_DIRECT_SSIDS)!!
         val wifiTrustedAction = findPreference<SimpleMenuPreference>(Key.WIFI_TRUSTED_ACTION)!!
@@ -218,21 +337,22 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat() {
                 wifiTrustedAction.isEnabled = enabled
                 if (enabled) ensureWifiSsidPermission()
             }
-            listView.post { TrustedWifiCoordinator.syncWatcher(requireContext()) }
+            listView.post {
+                context?.let { TrustedWifiCoordinator.syncWatcher(it) }
+            }
             forceReloadListener.onPreferenceChange(preference, newValue)
         }
         wifiDirectEnabled.onPreferenceChangeListener = syncWifiPrefs
         wifiTrustedAction.onPreferenceChangeListener = syncWifiPrefs
         wifiDirectSsids.onPreferenceChangeListener = syncWifiPrefs
 
-        findPreference<EditTextPreference>(Key.SUBSCRIPTION_UPDATE_TIMEOUT_SEC)!!
-            .setOnBindEditTextListener(EditTextPreferenceModifiers.Number)
-
         findPreference<SimpleMenuPreference>(Key.AUTO_OUTBOUND_MODE)!!.onPreferenceChangeListener =
             forceReloadListener
         findPreference<SwitchPreference>(Key.AUTO_SWITCH_ON_FAIL)!!.onPreferenceChangeListener =
             forceReloadListener
+    }
 
+    private fun bindTailscalePreferences() {
         // Tailscale endpoint is baked into the running config; any change needs a full reload.
         findPreference<SwitchPreference>("tailscaleEnabled")!!.onPreferenceChangeListener =
             forceReloadListener
@@ -246,42 +366,41 @@ class SettingsPreferenceFragment : PreferenceFragmentCompat() {
             forceReloadListener
         findPreference<SwitchPreference>("tailscaleAcceptRoutes")!!.onPreferenceChangeListener =
             forceReloadListener
+    }
 
-        // EasyTier runs in-process alongside sing-box; any change needs a full reload.
-        findPreference<SwitchPreference>("easytierEnabled")!!.onPreferenceChangeListener =
-            forceReloadListener
-        findPreference<SwitchPreference>(Key.EASYTIER_BYPASS_PER_APP)!!.onPreferenceChangeListener =
-            forceReloadListener
-        findPreference<EditTextPreference>("easytierNetworkName")!!.onPreferenceChangeListener =
-            forceReloadListener
-        findPreference<EditTextPreference>("easytierNetworkSecret")!!.onPreferenceChangeListener =
-            forceReloadListener
-        findPreference<EditTextPreference>("easytierPeers")!!.apply {
-            setOnBindEditTextListener(EditTextPreferenceModifiers.Hosts)
-            onPreferenceChangeListener = forceReloadListener
-        }
-        findPreference<EditTextPreference>("easytierIpv4")!!.onPreferenceChangeListener =
-            forceReloadListener
-        findPreference<EditTextPreference>("easytierHostname")!!.onPreferenceChangeListener =
-            forceReloadListener
-        findPreference<EditTextPreference>("easytierRouteCidrs")!!.apply {
-            setOnBindEditTextListener(EditTextPreferenceModifiers.Hosts)
-            onPreferenceChangeListener = forceReloadListener
-        }
-        findPreference<EditTextPreference>("easytierCustomToml")!!.apply {
-            setOnBindEditTextListener(EditTextPreferenceModifiers.MultilineMonospace)
-            onPreferenceChangeListener = forceReloadListener
+    private fun bindMiscPreferences() {
+        findPreference<EditTextPreference>(Key.SUBSCRIPTION_UPDATE_TIMEOUT_SEC)!!
+            .setOnBindEditTextListener(EditTextPreferenceModifiers.Number)
+
+        findPreference<SwitchPreference>(Key.ENABLE_CLASH_API)!!.setOnPreferenceChangeListener { _, newValue ->
+            (activity as? MainActivity)?.refreshNavMenu(newValue as Boolean)
+            needReload()
+            true
         }
     }
 
     override fun onResume() {
         super.onResume()
 
-        if (::isProxyApps.isInitialized) {
-            isProxyApps.isChecked = DataStore.proxyApps
+        isProxyApps?.isChecked = DataStore.proxyApps
+        globalCustomConfig?.notifyChanged()
+        if (xmlResId == R.xml.global_preferences) {
+            refreshNavigationSummaries()
         }
-        if (::globalCustomConfig.isInitialized) {
-            globalCustomConfig.notifyChanged()
+    }
+
+    companion object {
+        private const val ARG_XML_RES_ID = "xml_res_id"
+        private const val ARG_TITLE_RES_ID = "title_res_id"
+
+        fun newInstance(
+            @XmlRes xmlResId: Int = R.xml.global_preferences,
+            @StringRes titleResId: Int = R.string.settings,
+        ) = SettingsPreferenceFragment().apply {
+            arguments = Bundle().apply {
+                putInt(ARG_XML_RES_ID, xmlResId)
+                putInt(ARG_TITLE_RES_ID, titleResId)
+            }
         }
     }
 

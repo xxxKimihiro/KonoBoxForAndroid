@@ -14,6 +14,7 @@ import androidx.appcompat.widget.Toolbar
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.tabs.TabLayout
 import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.bg.EasyTierManager
 import io.nekohasekai.sagernet.database.DataStore
@@ -34,9 +35,10 @@ class EasyTierFragment : ToolbarFragment(R.layout.layout_easytier),
 
     private var _binding: LayoutEasytierBinding? = null
     private val binding get() = _binding!!
-    private lateinit var peerAdapter: PeerAdapter
+    private var peerAdapter: PeerAdapter? = null
     private var refreshJob: Job? = null
     private var currentLocalIpPlain: String = ""
+    private var selectedTab: Int = TAB_STATUS
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
@@ -56,25 +58,60 @@ class EasyTierFragment : ToolbarFragment(R.layout.layout_easytier),
             }
         }
         binding.btnOpenSettings.setOnClickListener {
-            (activity as? MainActivity)?.displayFragmentWithId(R.id.nav_settings)
+            binding.easytierTabs.getTabAt(TAB_SETTINGS)?.select()
         }
+
+        if (childFragmentManager.findFragmentById(R.id.settings_container) == null) {
+            childFragmentManager.beginTransaction()
+                .replace(R.id.settings_container, EasyTierPreferenceFragment())
+                .commitAllowingStateLoss()
+        }
+
+        val initialTab = savedInstanceState?.getInt(KEY_SELECTED_TAB)
+            ?: arguments?.getInt(ARG_INITIAL_TAB, TAB_STATUS)
+            ?: TAB_STATUS
+        selectedTab = if (initialTab == TAB_SETTINGS) TAB_SETTINGS else TAB_STATUS
+
+        binding.easytierTabs.addTab(
+            binding.easytierTabs.newTab().setText(R.string.easytier_tab_status),
+            selectedTab == TAB_STATUS,
+        )
+        binding.easytierTabs.addTab(
+            binding.easytierTabs.newTab().setText(R.string.easytier_tab_settings),
+            selectedTab == TAB_SETTINGS,
+        )
+        binding.easytierTabs.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
+            override fun onTabSelected(tab: TabLayout.Tab) {
+                applyTabSelection(tab.position)
+            }
+
+            override fun onTabUnselected(tab: TabLayout.Tab) = Unit
+            override fun onTabReselected(tab: TabLayout.Tab) = Unit
+        })
+        applyTabSelection(selectedTab)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt(KEY_SELECTED_TAB, selectedTab)
     }
 
     override fun onResume() {
         super.onResume()
-        startAutoRefresh()
+        if (selectedTab == TAB_STATUS) {
+            startAutoRefresh()
+        }
     }
 
     override fun onPause() {
         super.onPause()
-        refreshJob?.cancel()
-        refreshJob = null
+        stopAutoRefresh()
     }
 
     override fun onDestroyView() {
         super.onDestroyView()
-        refreshJob?.cancel()
-        refreshJob = null
+        stopAutoRefresh()
+        peerAdapter = null
         _binding = null
     }
 
@@ -84,21 +121,39 @@ class EasyTierFragment : ToolbarFragment(R.layout.layout_easytier),
                 refreshOnce()
                 true
             }
-            R.id.action_easytier_settings -> {
-                (activity as? MainActivity)?.displayFragmentWithId(R.id.nav_settings)
-                true
-            }
             else -> false
         }
     }
 
-    private fun startAutoRefresh() {
+    private fun applyTabSelection(tab: Int) {
+        selectedTab = if (tab == TAB_SETTINGS) TAB_SETTINGS else TAB_STATUS
+        val isStatus = selectedTab == TAB_STATUS
+        _binding?.let {
+            it.statusContainer.isVisible = isStatus
+            it.settingsContainer.isVisible = !isStatus
+        }
+        if (isToolbarReady()) {
+            toolbar.menu.findItem(R.id.action_easytier_refresh)?.isVisible = isStatus
+        }
+        if (isStatus && isResumed) {
+            startAutoRefresh()
+        } else {
+            stopAutoRefresh()
+        }
+    }
+
+    private fun stopAutoRefresh() {
         refreshJob?.cancel()
+        refreshJob = null
+    }
+
+    private fun startAutoRefresh() {
+        stopAutoRefresh()
         refreshJob = runOnDefaultDispatcher {
             while (isActive) {
                 val snapshot = fetchStatusSnapshot()
                 onMainDispatcher {
-                    if (_binding != null && isAdded) {
+                    if (_binding != null && isAdded && isResumed && selectedTab == TAB_STATUS) {
                         renderSnapshot(snapshot)
                     }
                 }
@@ -108,7 +163,9 @@ class EasyTierFragment : ToolbarFragment(R.layout.layout_easytier),
     }
 
     private fun refreshOnce() {
-        startAutoRefresh()
+        if (selectedTab == TAB_STATUS && isResumed) {
+            startAutoRefresh()
+        }
     }
 
     private fun fetchStatusSnapshot(): EasyTierUiSnapshot {
@@ -188,7 +245,7 @@ class EasyTierFragment : ToolbarFragment(R.layout.layout_easytier),
         binding.statusHint.text = hint.orEmpty()
 
         binding.peersHeader.text = getString(R.string.easytier_peers_title, s.peers.size)
-        peerAdapter.submitList(s.peers)
+        peerAdapter?.submitList(s.peers)
         binding.peersEmpty.isVisible = s.peers.isEmpty()
     }
 
@@ -557,6 +614,19 @@ class EasyTierFragment : ToolbarFragment(R.layout.layout_easytier),
                         onIpClick(item.ipv4)
                     }
                 }
+            }
+        }
+    }
+
+    companion object {
+        const val TAB_STATUS = 0
+        const val TAB_SETTINGS = 1
+        private const val ARG_INITIAL_TAB = "initial_tab"
+        private const val KEY_SELECTED_TAB = "selected_tab"
+
+        fun newInstance(initialTab: Int = TAB_STATUS) = EasyTierFragment().apply {
+            arguments = Bundle().apply {
+                putInt(ARG_INITIAL_TAB, initialTab)
             }
         }
     }
